@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -33,8 +34,15 @@ def provenance():
     dirty = subprocess.check_output(['git', '-C', str(UPSTREAM), 'status', '--porcelain'], text=True)
     if dirty:
         raise RuntimeError(f'Upstream tree is modified: {dirty}')
+    project = ROOT/'project'
+    project_commit = subprocess.check_output(['git','-C',str(project),'rev-parse','HEAD'],text=True).strip()
+    local_changes = subprocess.check_output(['git','-C',str(project),'status','--porcelain'],text=True)
     return {'upstream_commit': commit, 'architecture_sha256': sha256(ARCH),
-            'config_sha256': sha256(CONFIG), 'torch': torch.__version__, 'device': 'cpu'}
+            'config_sha256': sha256(CONFIG), 'network_config_sha256':sha256(CONFIG),
+            'torch': torch.__version__, 'numpy':np.__version__, 'python_executable':sys.executable,
+            'project_commit':project_commit,'project_dirty':bool(local_changes.strip()),
+            'project_source_sha256':{p.name:sha256(p) for p in sorted(project.glob('*.py'))},
+            'device': 'cpu'}
 
 
 def build_model(seed=20261029):

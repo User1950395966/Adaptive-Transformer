@@ -1,0 +1,8 @@
+# Install in data-disk venv with the existing torch==2.3.0 stack.
+# Pin NumPy below 2 for torch 2.3.0's NumPy bridge and reproducibility.
+numpy==1.26.4
+einops==0.8.1
+scipy==1.14.1
+gdown==5.2.0
+scikit-image==0.24.0
+tifffile==2024.8.30

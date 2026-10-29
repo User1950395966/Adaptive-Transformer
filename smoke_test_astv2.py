@@ -39,6 +39,8 @@ def run(output):
         with capture_attention(model, layers, captured):
             observed = model(x)
         check('all_layers_capture_identity', torch.equal(original, observed))
+        with capture_attention(model, [layers[0]], None):
+            check('capture_without_retaining_tensors_identity', torch.equal(original, model(x)))
         report['capture_max_abs_diff'] = float((original - observed).abs().max())
         check('capture_detached_cpu', all(not v.requires_grad and v.device.type == 'cpu' for r in captured.values() for v in r.values()))
         layer = layers[0]

@@ -35,4 +35,23 @@ PY=/root/autodl-tmp/adaptive_transformer/envs/astv2-cpu/bin/python
 
 已获取权重来自作者 README 链接的第三方 Hugging Face 演示，通过 HF 镜像下载并核对公开 LFS SHA256；与百度官方原文件是否相同未验证。来源和哈希见权重旁 `.source.json`，不称为完整官方结果复现。
 
-当前尚无完整 Rain200L、SPAD 对应测试集、受控训练 checkpoint、可信基线报告或机制研究结论。不要用工程 fixture 的数值选择可靠性模块、层或稀疏预算。
+首轮归档时尚无完整 Rain200L、SPAD 对应测试集、受控训练 checkpoint、可信基线报告或机制研究结论。不要用工程 fixture 的数值选择可靠性模块、层或稀疏预算。
+
+## 2026-10-29 上传后接续状态
+
+上段为首轮归档状态；现已完成 Rain200L 1800/200对及SPAD 6385/1000对解码/配对。Rain200L manifest：`../manifests/rain200l_v1/pairs.jsonl`，1620 train / 180 dev / 200 sealed_test。SPAD训练包仅为子集、原场景身份未知，暂不拆分；对应AST-v2官方测试协议仍待核对。
+
+`intervene_channels.py` 完成两独立Rain200L dev图、一个层/head的CPU小诊断，保留负结果；结论与图表在 `../runs/m4_cpu_pilot_v1/`。`verify_spad_checkpoint.py` 只做固定模型的两张测试候选推理验收。两个脚本都拒绝覆盖旧运行目录。
+
+`train.py` 是受控基线入口；CPU smoke及保存/恢复一致性已验收。CPU不启动正式训练。用户切换可用GPU后，用下列短程试跑测时间和峰值显存；不要保留 `CUDA_VISIBLE_DEVICES=''`，也不要在用户确认切换前执行该命令：
+
+```bash
+cd /root/autodl-tmp/adaptive_transformer/project
+/root/autodl-tmp/adaptive_transformer/envs/astv2-cpu/bin/python train.py \
+  --device cuda --max-steps 30 --probe-validation \
+  --output ../runs/m3_gpu_probe_v1
+```
+
+30次更新保持拟定50000步调度，报告计入数据/传输的步时、30场景验证时间和训练/含验证峰值显存。拟定预算在测量后确认；正式继续可用 `--resume ../runs/m3_gpu_probe_v1/latest.pth` 与新输出目录，不传max-steps时只运行剩余步数。
+
+数值环境恢复用 `requirements-cpu.txt` 的约束，精确版本见 `environment.lock`。SSIM独立参照通过也不能代替MATLAB/Y8全协议交叉核验。

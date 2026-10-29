@@ -43,6 +43,7 @@ def weighted_normalize(q, k, reliability=None, r_min=.05):
 def capture_attention(model, layers, records, masks=None, reliability=None, gather=False):
     """Run only under no_grad/inference_mode; retain selected CPU tensors.
 
+    records=None disables tensor retention for intervention-only forwards.
     masks: dict layer -> boolean [batch,head,key], fixed externally before
     the intervention. reliability: dict layer -> already aligned B1HW.
     This is instrumentation, not a trained reliability model.
@@ -72,10 +73,11 @@ def capture_attention(model, layers, records, masks=None, reliability=None, gath
                 scale, shift = rearrange(modulation, 'b c head L -> b head L c').chunk(2, dim=-1)
                 b = a0 * (1 + scale) + shift
                 value_rms = v.square().mean(-1).sqrt()
-                records[layer] = {key: value.detach().cpu().clone() for key, value in {
-                    'L': logits, 'A0': a0, 'relu_squared': relu_squared, 'branch': branch,
-                    'scale': scale, 'shift': shift, 'B': b, 'V': v,
-                    'h': a0.mean(-2), 'u': b.abs().mean(-2) * value_rms, 'a': value_rms}.items()}
+                if records is not None:
+                    records[layer] = {key: value.detach().cpu().clone() for key, value in {
+                        'L': logits, 'A0': a0, 'relu_squared': relu_squared, 'branch': branch,
+                        'scale': scale, 'shift': shift, 'B': b, 'V': v,
+                        'h': a0.mean(-2), 'u': b.abs().mean(-2) * value_rms, 'a': value_rms}.items()}
                 out = aggregate(b, v, None if masks is None else masks.get(layer), gather)
                 out = rearrange(out, 'b head c (h w) -> b (head c) h w', head=self.num_heads, h=height, w=width)
                 return self.project_out(out)

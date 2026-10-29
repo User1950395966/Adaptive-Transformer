@@ -1,0 +1,15 @@
+{
+  "timestamp_utc": "2026-10-29T04:46:39.408211+00:00",
+  "python": "3.12.3",
+  "platform": "Linux-5.4.0-126-generic-x86_64-with-glibc2.35",
+  "cpu": "x86_64",
+  "device_policy": "cpu_only",
+  "disk": {
+    "total": 53687091200,
+    "used": 221597696,
+    "free": 53465493504
+  },
+  "upstream_commit": "62f56aacb6fcb3e7f6a8755b693fd5dea6097111",
+  "venv": "envs/astv2-cpu",
+  "system_site_packages": true
+}

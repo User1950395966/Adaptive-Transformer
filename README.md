@@ -55,3 +55,15 @@ cd /root/autodl-tmp/adaptive_transformer/project
 30次更新保持拟定50000步调度，报告计入数据/传输的步时、30场景验证时间和训练/含验证峰值显存。拟定预算在测量后确认；正式继续可用 `--resume ../runs/m3_gpu_probe_v1/latest.pth` 与新输出目录，不传max-steps时只运行剩余步数。
 
 数值环境恢复用 `requirements-cpu.txt` 的约束，精确版本见 `environment.lock`。SSIM独立参照通过也不能代替MATLAB/Y8全协议交叉核验。
+
+## 2026-10-30 GPU执行入口
+
+用户已提供GPU。正式配置现为 `configs/baseline_rain200l_v2.json`，关闭TF32；v1探针保留历史，不用于正式基线。v2已完成30步成本测量，正式从其latest继续50000总更新。运行与完成结果由监督入口持久保存：
+
+```bash
+/root/autodl-tmp/adaptive_transformer/envs/astv2-cpu/bin/python -u run_baseline_stage.py
+```
+
+命令只启动一次；默认监督目录 `../runs/m3_baseline_rain200l_v2_seed100_supervisor/` 的 status.json/training.log 和训练目录的 progress.json 用于查询进度。目录存在时拒绝覆盖。训练完成后自动评测best的180对dev，生成逐图CSV与小型报告，并追加Project_State。1000/10000/25000/50000开发验证里程碑也追加记录；监督错误保存状态，不冒称阶段完成。
+
+如需停机，优先向监督PID发送SIGTERM并确认trainer保存latest及completion；不要直接SIGKILL。恢复需先核对现存日志/最后完整更新和best，再用新输出目录与相同v2配置恢复。运行预算约11.3小时（RTX A4000短测估算），不含最终指标CPU计算等额外成本。

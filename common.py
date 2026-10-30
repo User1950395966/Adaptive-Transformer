@@ -2,8 +2,10 @@
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -91,7 +93,8 @@ def pad_input(x):
 
 @torch.inference_mode()
 def predict(model, image):
-    x = torch.from_numpy(image.astype(np.float32) / 255).permute(2, 0, 1).unsqueeze(0)
+    device = next(model.parameters()).device
+    x = torch.from_numpy(image.astype(np.float32) / 255).permute(2, 0, 1).unsqueeze(0).to(device)
     x, padding = pad_input(x)
     y = model(x)[..., :image.shape[0], :image.shape[1]]
     if not torch.isfinite(y).all():
@@ -106,4 +109,13 @@ def to_uint8(image):
 def write_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + '\n')
+    payload=json.dumps(value,indent=2,ensure_ascii=False,allow_nan=False)+'\n'
+    # Readers of progress/phase status must never see a partially written JSON.
+    with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,prefix=path.name+'.',suffix='.tmp',delete=False) as f:
+        temporary=Path(f.name)
+        try:
+            f.write(payload);f.flush();os.fsync(f.fileno())
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+    temporary.replace(path)

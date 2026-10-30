@@ -57,3 +57,17 @@ h=mean_query(A0)，u=mean_query(abs(B))×RMS_spatial(V)，a=RMS_spatial(V)。B �
 - 受控 Rain200L 训练入口已准备，配置 `configs/baseline_rain200l_v1.json`：random、seed100、L1、AdamW、128patch、batch2×4累积、FP32、clip0.01，拟定50000更新。GPU30步试跑和验证成本测量后再确认正式预算/调整配置版本；CPU32patch smoke不可外推训练成本。
 - 训练 best 只按开发集中每场景最低雨ID的30图面板选择（固定选择在任何受控训练之前）。训练结束对 best 评测全部180 dev对。最终测试仍封存；各变体需要相同有效batch、增强、初始权重和更新预算。
 - 环境新增 scikit-image 仅用于SSIM独立参照；requirements-cpu.txt 固定 NumPy1.26.4、SciPy1.14.1及tifffile2024.8.30，避免依赖解析将torch2.3环境升至不兼容NumPy2。最终environment.lock随验收保存。
+
+## v0.3 GPU恢复与正式基线（2026-10-30）
+
+用户明确更换到可用GPU实例，解除CPU限制。RTX A4000 16GiB、torch2.3.0+cu121、CUDA12.1；数据和交接SHA256全部匹配。原始计划的CPU限制为切换前状态，后续按本记录执行已授权GPU工作。
+
+首次30步v1探针使用cuDNN默认TF32允许策略。随后的训练后权重CPU/GPU回归最大差0.0023349，故保存v1历史，不用该checkpoint启动正式基线；v2配置显式关闭matmul/cuDNN TF32，保持参数及算子FP32。CPU/GPU最大差降至1.1921e-6，GPU capture精确身份和rho1 gather回归通过。cuDNN deterministic=False，独立GPU恢复更新参数最大差7.45e-9，随机状态与loss相同；不承诺GPU逐bit复现。
+
+`configs/baseline_rain200l_v2.json`除精度后端显式记录外沿用v1训练日程和划分：random seed100、50000更新、batch2×4累积、patch128。重新从相同seed随机初始化完成v2的30步，正式基线仅从`runs/m3_gpu_probe_v2/latest.pth`继续剩余49970步，学习率不重置。v1/v2各自独立目录，不将两轮探针相加为正式训练步数。
+
+v2短测中位步时约0.805秒，30图验证约8.499秒，训练峰值allocated约3.322GiB，含验证reserved约4.969GiB。50000更新+50次面板验证估算11.30小时，保存、最终dev全评测及长运行变化另计。预算按已准备的项目日程执行，非官方SPAD600000步复现。
+
+长训练记录progress.json，best/latest/final按原规则保存；SIGTERM/SIGINT在完整优化更新边界保存latest，不将中断标为完成。监督进程记录PID/命令/日志/异常；完成训练后对选定best运行全180对dev的RGB连续与Y8指标CSV，并向Project_State追加阶段结果。训练中的1000/10000/25000/50000验证里程碑仅追加开发指标，不宣称机制或测试成功。
+
+M4扩大诊断在受控best和训练曲线可审查后执行；不以30步或中断回归权重支撑研究结论。Rain200L封存测试未动。独立官方SPAD核验版本/来源与MATLAB交叉核验仍保留未完成状态。

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import random
 import shutil
+import signal
 import time
 
 import numpy as np
@@ -45,6 +46,8 @@ def validate(model, rows, root, device):
         x=torch.from_numpy(a.astype(np.float32)/255).permute(2,0,1).unsqueeze(0).to(device)
         x,_=pad_input(x)
         y=model(x)[...,:a.shape[0],:a.shape[1]].clamp(0,1)[0].permute(1,2,0).cpu().numpy()
+        if not np.isfinite(y).all():
+            raise ValueError(f'Nonfinite validation output: {row["sample_id"]}')
         values.append({'sample_id':row['sample_id'],'psnr':mse_psnr(y,b,1)[1]})
     model.train()
     return float(np.mean([r['psnr'] for r in values])),values
@@ -52,7 +55,7 @@ def validate(model, rows, root, device):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--config',type=Path,default=ROOT/'project/configs/baseline_rain200l_v1.json')
+    p.add_argument('--config',type=Path,default=ROOT/'project/configs/baseline_rain200l_v2.json')
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--device',choices=('cpu','cuda'),default='cpu')
     p.add_argument('--max-steps',type=int,help='Probe or interrupted budget; scheduler retains planned total')
@@ -68,6 +71,9 @@ def main():
     if args.output.exists():
         raise FileExistsError('Choose a fresh output; resume can target a new run')
     config=json.loads(args.config.read_text())
+    if 'allow_tf32' in config:
+        torch.backends.cuda.matmul.allow_tf32=config['allow_tf32']
+        torch.backends.cudnn.allow_tf32=config['allow_tf32']
     manifest=ROOT/config['manifest']
     if sha256(manifest)!=config['manifest_sha256']:
         raise ValueError('Manifest hash changed')
@@ -89,6 +95,7 @@ def main():
     rng=random.Random(config['seed'])
     device=torch.device('cpu' if args.smoke else args.device)
     model=build_model(config['seed']).to(device).train()
+    # Restore RNG state below, after all model construction and loading.
     optimizer=torch.optim.AdamW(model.parameters(),lr=config['learning_rate'],weight_decay=config['weight_decay'],betas=tuple(config['betas']))
     scheduler=torch.optim.lr_scheduler.CosineAnnealingLR(optimizer,T_max=config['planned_updates'],eta_min=config['eta_min'])
     begin,best=0,-float('inf')
@@ -102,7 +109,7 @@ def main():
         optimizer.load_state_dict(state['optimizer']);scheduler.load_state_dict(state['scheduler'])
         begin,best=state['step'],state['best_psnr']
         rng.setstate(state['python_rng']);torch.set_rng_state(state['torch_rng'])
-        if device.type=='cuda' and state.get('cuda_rng') is not None:torch.cuda.set_rng_state_all(state['cuda_rng'])
+        if device.type=='cuda' and state.get('cuda_rng') is not None:torch.cuda.set_rng_state_all([s.cpu() for s in state['cuda_rng']])
         previous_best = args.resume.parent/'best.pth'
         if np.isfinite(best):
             if not previous_best.is_file():
@@ -119,15 +126,24 @@ def main():
     args.output.mkdir(parents=True)
     if args.resume and np.isfinite(best):
         shutil.copy2(previous_best,args.output/'best.pth')
-    meta={**provenance(),'actual_device':str(device),'config':config,'training_config_sha256':sha256(args.config),
+    meta={**provenance(),'device':str(device),'actual_device':str(device),'config':config,'training_config_sha256':sha256(args.config),
           'smoke_only':args.smoke,'actual_patch':patch,'actual_batch':batch,'actual_accumulation':accum,
           'requested_updates':steps,'begin_update':begin,'validation_samples':[r['sample_id'] for r in dev],
           'initialization':'resumed local run' if args.resume else config['initialization'],
           'resume_sha256':sha256(args.resume) if args.resume else None}
     if device.type=='cuda':
         meta['gpu_name']=torch.cuda.get_device_name(device);torch.cuda.reset_peak_memory_stats(device)
+        meta['cuda_backend']={'matmul_allow_tf32':torch.backends.cuda.matmul.allow_tf32,
+                              'cudnn_allow_tf32':torch.backends.cudnn.allow_tf32,
+                              'cudnn_benchmark':torch.backends.cudnn.benchmark,
+                              'cudnn_deterministic':torch.backends.cudnn.deterministic}
     write_json(args.output/'config.json',meta)
     times=[]
+    stop_request={'signal':None}
+    previous_handlers={}
+    for sig in (signal.SIGTERM,signal.SIGINT):
+        previous_handlers[sig]=signal.getsignal(sig)
+        signal.signal(sig,lambda signum,frame:stop_request.update(signal=signum))
 
     def save(name,step):
         state={'params':model.state_dict(),'optimizer':optimizer.state_dict(),'scheduler':scheduler.state_dict(),
@@ -136,6 +152,9 @@ def main():
                'manifest_sha256':sha256(manifest),'smoke_only':args.smoke}
         temp=args.output/(name+'.tmp');torch.save(state,temp);temp.replace(args.output/(name+'.pth'))
 
+    last_update=begin
+    validation_times=[]
+    wall_start=time.perf_counter()
     with (args.output/'updates.jsonl').open('a') as log:
         for step in range(begin+1,begin+steps+1):
             if device.type=='cuda':torch.cuda.synchronize(device)
@@ -148,6 +167,7 @@ def main():
             norm=torch.nn.utils.clip_grad_norm_(model.parameters(),config['gradient_clip_norm'])
             if not torch.isfinite(norm):raise ValueError('Nonfinite gradients')
             optimizer.step();scheduler.step()
+            last_update=step
             if device.type=='cuda':torch.cuda.synchronize(device)
             elapsed=time.perf_counter()-start;times.append(elapsed)
             entry={'update':step,'l1':loss_total,'gradient_norm_before_clip':float(norm),
@@ -155,15 +175,28 @@ def main():
             log.write(json.dumps(entry)+'\n');log.flush()
             if step%10==0 or args.smoke:print(entry,flush=True)
             if not args.smoke and step%config['validation_interval']==0:
+                val_start=time.perf_counter()
                 psnr,per_image=validate(model,dev,ROOT/'datasets/Rain200L',device)
+                validation_times.append(time.perf_counter()-val_start)
                 write_json(args.output/f'dev_{step}.json',{'mean_rgb_float_psnr':psnr,'per_image':per_image})
                 if psnr>best:best=psnr;save('best',step)
                 save('latest',step)
-    if not args.smoke:save('latest',begin+steps)
-    final=begin+steps==config['planned_updates'] and not args.smoke
-    if args.smoke_checkpoint:save('smoke_latest',begin+steps)
+                print({'validation_update':step,'dev_rgb_psnr':psnr,'best_psnr':best,
+                       'validation_seconds':validation_times[-1]},flush=True)
+            if step%10==0 or args.smoke or stop_request['signal'] is not None:
+                write_json(args.output/'progress.json',{'status':'stopping' if stop_request['signal'] else 'running',
+                           'last_update':step,'planned_updates':config['planned_updates'],
+                           'best_dev_psnr':best if np.isfinite(best) else None,
+                           'recent_update_seconds_median':float(np.median(times[-30:])),
+                           'wall_seconds':time.perf_counter()-wall_start,
+                           'stop_signal':stop_request['signal']})
+            if stop_request['signal'] is not None:
+                break
+    if not args.smoke:save('latest',last_update)
+    final=last_update==config['planned_updates'] and not args.smoke
+    if args.smoke_checkpoint:save('smoke_latest',last_update)
     if final:
-        save('final',begin+steps)
+        save('final',last_update)
         # Checkpoint is already selected on the fixed 30-scene panel. Evaluate
         # all 180 development pairs for the report, without using sealed tests.
         best_state=torch.load(args.output/'best.pth',map_location='cpu',weights_only=False)
@@ -171,8 +204,9 @@ def main():
         final_mean,final_rows=validate(model,[r for r in rows if r['project_split']=='dev'],ROOT/'datasets/Rain200L',device)
         write_json(args.output/'best_all_dev.json',{'checkpoint_sha256':sha256(args.output/'best.pth'),
                     'checkpoint_step':best_state['step'],'mean_rgb_float_psnr':final_mean,'per_image':final_rows})
-    report={'status':'smoke_passed' if args.smoke else 'planned_updates_complete' if final else 'probe_or_partial_updates_complete',
-            'updates_run':steps,'total_updates':begin+steps,'seconds_per_update':times,
+    report={'status':'stopped_at_update_boundary' if stop_request['signal'] else 'smoke_passed' if args.smoke else 'planned_updates_complete' if final else 'probe_or_partial_updates_complete',
+            'updates_run':last_update-begin,'total_updates':last_update,'seconds_per_update':times,
+            'validation_seconds':validation_times,'stop_signal':stop_request['signal'],
             'median_seconds_after_first':float(np.median(times[1:] or times)),
             'trained_baseline_claim':final,'smoke_checkpoint_saved':args.smoke_checkpoint}
     if device.type=='cuda':
@@ -190,7 +224,9 @@ def main():
             report['peak_allocated_including_validation_bytes']=torch.cuda.max_memory_allocated(device)
             report['peak_reserved_including_validation_bytes']=torch.cuda.max_memory_reserved(device)
     write_json(args.output/'completion.json',report)
-    print(report,flush=True)
+    write_json(args.output/'progress.json',{k:v for k,v in report.items() if k!='seconds_per_update'})
+    for sig,handler in previous_handlers.items():signal.signal(sig,handler)
+    print({k:v for k,v in report.items() if k!='seconds_per_update'},flush=True)
 
 
 if __name__=='__main__':

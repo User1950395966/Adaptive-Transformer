@@ -1,0 +1,31 @@
+{
+  "stage": "M4 controlled-baseline followup; frozen before examining trained baseline diagnostics",
+  "status": "prepared, not executed; wait for baseline quality/curve review",
+  "manifest": "manifests/rain200l_v1/pairs.jsonl",
+  "manifest_sha256": "c966ffbbc273e23253527268c67d85115bedd2f03423935a64131ea60fa51214",
+  "checkpoint_rule": "controlled v2 baseline best, selected only on fixed30 scene dev panel",
+  "data_rule": "lowest numeric rain ID per independent dev clean scene; start first8 scenes, then all30 scenes if instrumentation and cost checks pass; never use sealed_test",
+  "layers": ["decoder_level3.0.attn", "decoder_level2.0.attn", "decoder_level1.0.attn"],
+  "heads_initial": [0],
+  "deletion_fraction_initial": 0.25,
+  "scores": ["h", "u", "a"],
+  "controls": ["top and bottom for each score", "5 fixed-seed random masks", "5 amplitude-stratified random masks matched to h_top"],
+  "ranking_rule": "single unmodified forward per sample; fixed external masks on B columns without renormalization",
+  "first8_group_deletion_forwards": 384,
+  "all30_group_deletion_forwards": 1440,
+  "raw_tensor_retention": "selected one layer at a time; CPU detached; summarize then release; no bulk QKV dumps",
+  "identity_checks": ["capture disabled/enabled", "rho1", "B column versus V row", "mask versus gather"],
+  "error": "clamped continuous RGB MSE before PNG quantization; retain negative delta error",
+  "stats": "scene-paired distributions; mask repetitions never count as independent scenes; report head/layer limits",
+  "oracle_reliability": {
+    "status": "planned diagnostic only, not deployable inference",
+    "proxy": "local RGB absolute rain/clean residual; training-only fixed percentile normalization, selected and frozen without test",
+    "injection": "sqrt(r_min+(1-r_min)*r), multiply raw Q/K before spatial L2 normalization",
+    "r_min": 0.05,
+    "controls": ["ones", "spatial constant at oracle mean", "oracle map", "spatial shuffle preserving oracle values", "random map"],
+    "padding_rule": "same image padding applied to residual/reliability before exact scale alignment",
+    "limitations": "GT-assisted feasibility probe is not a mathematical optimum or proof of an achievable learned upper bound; proxy can confound structure or alignment"
+  },
+  "continuation_gate": "repeated independent-scene selection or calibration space beyond strongest simple control; otherwise retain negative evidence and do not add modules",
+  "single_channel_followup": "selected layer only after cost check; 24 deletions/head and Spearman versus observed per-channel delta error; predeclare subset and retain every sign"
+}

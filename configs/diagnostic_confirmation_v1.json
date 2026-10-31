@@ -1,0 +1,16 @@
+{
+  "scope": "M4 robustness confirmation after descriptive first30 screen, never final test",
+  "seed": 20261101,
+  "checkpoint": "same controlled best49000",
+  "selection": "all30 dev clean scenes; first and second lowest numeric rainy ID per scene; no quality-based image selection",
+  "selection_layer": "decoder_level3.0.attn",
+  "selection_reason": "same earliest layer predeclared for single-channel work, not maximum effect across layers",
+  "group_cells": ["first rain/head1", "second rain/head0", "second rain/head1"],
+  "group_masks": "same16 h/u/a top/bottom +5random +5three-stratum amplitude-matched; delete6/24, ranks from clean unmodified forward",
+  "single_channel": "first rain/head1, all24 channels",
+  "reliability": "second rain only, each of same3layers one at a time, all heads; unchanged proxy, normalization, padding, r_min; ones, constant, oracle, five histogram-preserving spatial shuffles",
+  "no_refitting": "read frozen training_proxy_normalization from first run; no proxy variants searched",
+  "independent_unit": "30 clean scenes; rain versions and heads are paired repeated measurements, not additional independent n",
+  "forwards": {"baseline":60,"capture":120,"group":1440,"single":720,"reliability":720,"total":3060},
+  "decision": "u vs amplitude superiority needs paired scene improvement and practical size across head/rain cells; oracle must improve original and matched shuffle on second rain before any learned reliability design; otherwise retain negative scope and do not train M5"
+}

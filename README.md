@@ -67,3 +67,9 @@ cd /root/autodl-tmp/adaptive_transformer/project
 命令只启动一次；默认监督目录 `../runs/m3_baseline_rain200l_v2_seed100_supervisor/` 的 status.json/training.log 和训练目录的 progress.json 用于查询进度。目录存在时拒绝覆盖。训练完成后自动评测best的180对dev，生成逐图CSV与小型报告，并追加Project_State。1000/10000/25000/50000开发验证里程碑也追加记录；监督错误保存状态，不冒称阶段完成。
 
 如需停机，优先向监督PID发送SIGTERM并确认trainer保存latest及completion；不要直接SIGKILL。恢复需先核对现存日志/最后完整更新和best，再用新输出目录与相同v2配置恢复。运行预算约11.3小时（RTX A4000短测估算），不含最终指标CPU计算等额外成本。
+
+## 2026-10-31 受控基线与M4
+
+基线50000步及180对开发评测已完成；不要重复启动监督训练。只读检查仍用`python monitor_baseline.py`。基线曲线/失败样例由`review_baseline.py`保存至`runs/m3_baseline_review_2026-10-31/`。
+
+M4执行前配置`configs/diagnostic_execution_v1.json`继承旧预声明，冻结训练集残差归一化、区域规则及单通道层。`diagnose_controlled.py`拒绝覆盖已有`runs/m4_controlled_v1/`，30场景逐个保存结果；`summarize_controlled.py`在完成后做按场景配对汇总、图表和小型报告。新的实验应使用新版本/新运行目录；不能删除旧目录后冒充首次执行。GT辅助可靠性是诊断，不可用于部署或最终测试推理。

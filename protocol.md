@@ -71,3 +71,11 @@ v2短测中位步时约0.805秒，30图验证约8.499秒，训练峰值allocated
 长训练记录progress.json，best/latest/final按原规则保存；SIGTERM/SIGINT在完整优化更新边界保存latest，不将中断标为完成。监督进程记录PID/命令/日志/异常；完成训练后对选定best运行全180对dev的RGB连续与Y8指标CSV，并向Project_State追加阶段结果。训练中的1000/10000/25000/50000验证里程碑仅追加开发指标，不宣称机制或测试成功。
 
 M4扩大诊断在受控best和训练曲线可审查后执行；不以30步或中断回归权重支撑研究结论。Rain200L封存测试未动。独立官方SPAD核验版本/来源与MATLAB交叉核验仍保留未完成状态。
+
+## v0.4 受控基线审查与冻结M4（2026-10-31）
+
+受控baseline v2完成50000更新，best49000、SHA256 `46b4ef422a2729af2ecb53fc8770afceff6894702fd457a894562712b7c5e72a`。全180对dev连续RGB PSNR/SSIM38.531625/0.986257；末5000步固定30图面板净增0.00602dB。检查更新连续、有限及事先选8图/开发最差图后进入冻结诊断，不声称完全收敛。最差图仅观察失败类型，不选超参。
+
+M4执行配置`diagnostic_execution_v1.json`在干预前冻结，继承`diagnostic_followup_v1.json`。独立dev场景取最低雨ID，先8只检查仪器/成本，再全部30；3层head0删除25%，h/u/a top/bottom、5随机、5三档幅值匹配。最早decoder层预定做24个单键删除，不依据组效应选层。GT残差7x7平滑；固定stride8和4096bin从1620训练对估计p75/p95，绝不拟合dev/test；所有图像输入/GT按manifest逐图SHA复核。padding先于area多尺度对齐；可靠性只注入单层全head的raw Q/K，保留原V及全部空间输出。全1与空间常数均须恢复原路径。
+
+补充雨/低残差/clean结构代理区域MSE。干预主指标clamp连续RGB MSE（float64累积）及导出PSNR，不计算干预SSIM，保留负效应。随机/打乱重复先在场景内平均，再做30场景配对bootstrap；点态95%区间只作探索，无多重比较校正。若oracle不优于原模型与空间打乱/随机，不据此训练复杂可靠性模块；即使阳性，也先第二head/其他雨版本确认。单seed与开发checkpoint选择限制须保留。官方SPAD完整对应/指标与最终测试仍独立待完成。

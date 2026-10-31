@@ -1,0 +1,33 @@
+{
+  "parent_config": "diagnostic_followup_v1.json",
+  "scope": "M4 frozen best controlled Rain200L v2 seed100; no training",
+  "seed": 20261031,
+  "selection": "first numeric rainy ID in each dev clean scene, numeric scene representative order; first8 then all30 after identity/cost check",
+  "layers": ["decoder_level3.0.attn", "decoder_level2.0.attn", "decoder_level1.0.attn"],
+  "heads": [0],
+  "delete_fraction": 0.25,
+  "random_repeats": 5,
+  "single_channel_layer": "decoder_level3.0.attn",
+  "single_channel_rule": "all24 channels, head0, all30 scenes; earliest planned layer chosen before controlled diagnostics, independent of group effect",
+  "proxy": {
+    "raw": "RGB mean absolute rain minus clean, 7x7 uniform_filter reflect",
+    "normalization": "4096-bin [0,1] histogram, fixed every8th pixel in both axes, all1620 train rainy pairs; p95 upper bin edge; no dev fitting",
+    "reliability": "1 - clip(local residual / frozen train p95, 0, 1)",
+    "r_min": 0.05,
+    "alignment": "same original image reflect/replicate padding first, then area interpolate to layer H,W",
+    "injection": "single layer all heads Q and K before L2 norm; one layer at a time",
+    "controls": ["ones", "constant matched mean", "oracle", "shuffle x5", "uniform random x5"],
+    "shuffle": "permutation of aligned oracle spatial values, preserves layer histogram",
+    "random": "independent uniform[0,1] map; shuffle is the histogram-matched primary control"
+  },
+  "regions": {
+    "rain_proxy": "local RGB residual >= fixed training p75",
+    "structure_proxy": "clean grayscale gradient >= own-image p75 and residual < train p75",
+    "low_rain_proxy": "local RGB residual < train p75"
+  },
+  "forward_budget": {"baseline":30,"capture":90,"group_deletion":1440,"single_channel":720,"reliability":1170,"identity_regressions_first_scene_max":24},
+  "metrics": "float64 accumulation of clamped continuous RGB MSE and derived PSNR, region MSE; no PNG quantization; intervention SSIM deferred to later selected-method evaluation",
+  "statistics": "paired scene bootstrap n=30, 10000 replicates, descriptive pointwise95CI no multiplicity correction; 5 masks average per scene; effects and negative signs all retained",
+  "gate": "first8 checks only instrumentation/cost, never statistical selection; complete all30 regardless sign; no learned module automatically from descriptive intervals",
+  "limits": "GT residual and structure are proxies; no GT in deployable inference; no claim of mathematical optimum; 1 training seed and 1 head/layer"
+}

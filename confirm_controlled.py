@@ -14,7 +14,7 @@ from common import ROOT, build_model, load_checkpoint, pad_input, predict, prove
 from diagnose_controlled import add_effect, append_state, error_metrics, local_residual, read_pair
 from intervene_channels import deletion_masks
 
-OUT=ROOT/'runs/m4_confirmation_v1'
+OUT=ROOT/'runs/m4_confirmation_v2'
 CONFIG=ROOT/'project/configs/diagnostic_confirmation_v1.json'
 
 
@@ -53,7 +53,11 @@ def main():
         forwards+=1
         return out,padding
     for scene_index,(scene_id,versions) in enumerate(scenes.items()):
-        assert versions[0]['gt']['sha256']==versions[1]['gt']['sha256']
+        # PNG encoding bytes can differ for identical clean pixels. Scene identity
+        # was established on decoded pixels; verify that identity directly.
+        _,clean0=read_pair(versions[0]);_,clean1=read_pair(versions[1])
+        assert np.array_equal(clean0,clean1), 'Paired rain versions have different clean pixels'
+        del clean0,clean1
         result={'scene_id':scene_id,'group':[],'single':[],'reliability':[],'scores':[],'baselines':[]}
         for version,row in enumerate(versions[:2]):
             image,clean=read_pair(row);gt=clean.astype(np.float32)/255

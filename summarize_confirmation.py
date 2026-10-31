@@ -15,7 +15,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 FIRST=ROOT/'runs/m4_controlled_v1'
-RUN=ROOT/'runs/m4_confirmation_v1'
+RUN=ROOT/'runs/m4_confirmation_v2'
 DOCS=Path('/root/autodl-fs/adaptive_transformer')
 
 

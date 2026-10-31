@@ -1,0 +1,18 @@
+{
+  "status": "prepared only; not executed",
+  "motivation": "frozen residual proxy Q/K calibration worsened full Rain200L dev inputs; test whether genuinely localized pollution changes this before learned modules",
+  "scope": "bounded counterfactual diagnostic, not a new public benchmark or physically complete rain synthesis",
+  "data": "same30 independent dev clean scenes, minimum rainy ID; no new scenes or final test",
+  "seed": 20261102,
+  "counterfactual": "x_local = GT + m * (rain - GT), all continuous float32 before model normalization",
+  "mask": "one Gaussian spatial window per scene, center sampled by fixed seed in [0.25,0.75] of height/width; sigma=0.15*min(height,width); window peak1",
+  "matched_control": "x_global=GT+c*(rain-GT), c=sum(m*abs(rain-GT))/sum(abs(rain-GT)); same mean absolute residual across spatial patterns, verify numerically",
+  "controls": "original rain context, localized residual, globally reduced residual; identical clean source and no claim independent n=90",
+  "proxy": "unchanged local7x7 RGB residual, frozen original train p95, r_min0.05; never refit on these outputs",
+  "calibration": "three same decoder first blocks one layer at a time allheads, ones/constant/oracle/five spatial shuffles",
+  "regions": "known localization mask >=0.5 (center), <=0.05 (outside), remaining transition; continuous MSE for all and per region",
+  "instrumentation": "FP32 TF32off; verify input bounds, clean identity, L1 residual match, ones/constant and capture identity; preserve all signs",
+  "budget": "start8 for instrumentation/cost then30 regardless sign; 2 new patterns *30 *(baseline+3*8calibrations)=1500forwards, original-context results reused only where identical; estimated6.7min at0.27s/forward plus checks, not yet measured",
+  "statistics": "paired within30 clean scenes; all patterns/controls are repeated observations; no statistical stopping at first8",
+  "continuation": "before M5 require positive local oracle vs baseline AND shuffled controls, useful region effects, and consistency beyond one favorable sample; otherwise retain negative finding and revise or shrink hypothesis"
+}

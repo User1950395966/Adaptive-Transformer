@@ -102,6 +102,23 @@ def predict(model, image):
     return y.clamp(0, 1)[0].permute(1, 2, 0).cpu().numpy(), padding
 
 
+@torch.inference_mode()
+def predict_float(model, image):
+    """Predict from HWC float RGB in [0,1] without a uint8 round-trip."""
+    image = np.asarray(image)
+    if image.ndim != 3 or image.shape[-1] != 3 or image.dtype.kind != 'f':
+        raise ValueError('predict_float expects HWC floating point RGB')
+    if not np.isfinite(image).all() or image.min() < 0 or image.max() > 1:
+        raise ValueError('predict_float expects finite RGB values in [0,1]')
+    device = next(model.parameters()).device
+    x = torch.from_numpy(image.astype(np.float32, copy=False)).permute(2, 0, 1).unsqueeze(0).to(device)
+    x, padding = pad_input(x)
+    y = model(x)[..., :image.shape[0], :image.shape[1]]
+    if not torch.isfinite(y).all():
+        raise ValueError('Non-finite model output')
+    return y.clamp(0, 1)[0].permute(1, 2, 0).cpu().numpy(), padding
+
+
 def to_uint8(image):
     return np.rint(np.clip(image, 0, 1) * 255).astype(np.uint8)
 

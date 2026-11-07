@@ -102,6 +102,7 @@ def main():
     p.add_argument('--device', choices=('cuda', 'cpu'), default='cuda')
     p.add_argument('--steps', type=int, default=3000)
     p.add_argument('--smoke', action='store_true')
+    p.add_argument('--seed', type=int, default=None, help='Training/data seed; defaults to baseline config seed')
     args = p.parse_args()
     if args.output.exists():
         raise FileExistsError('use a fresh output directory')
@@ -110,15 +111,16 @@ def main():
     if args.steps < 1 or args.steps > 3000:
         raise ValueError('feasibility budget is 1..3000 updates')
     config = json.loads(CONFIG.read_text())
+    seed = config['seed'] if args.seed is None else args.seed
     if sha256(MANIFEST) != config['manifest_sha256']:
         raise ValueError('manifest changed')
     train_rows, dev_rows = load_rows()
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
     torch.set_num_threads(2)
-    torch.manual_seed(config['seed']); random.seed(config['seed'])
+    torch.manual_seed(seed); random.seed(seed)
     device = torch.device(args.device)
-    model = build_model(config['seed']).eval()
+    model = build_model(seed).eval()
     checkpoint = load_checkpoint(model, BASELINE_BEST)
     gate = None
     identity_maxabs = None
@@ -141,9 +143,9 @@ def main():
     lr = 1e-4
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=config['weight_decay'], betas=tuple(config['betas']))
     steps = min(args.steps, 3) if args.smoke else args.steps
-    rng = random.Random(config['seed'])
+    rng = random.Random(seed)
     args.output.mkdir(parents=True)
-    write_json(args.output / 'config.json', {**provenance(), 'mode': args.mode, 'device': str(device),
+    write_json(args.output / 'config.json', {**provenance(), 'mode': args.mode, 'seed': seed, 'device': str(device),
                'steps': steps, 'smoke': args.smoke, 'learning_rate': lr, 'patch': patch,
                'batch': batch, 'accumulation': accum, 'base_checkpoint': checkpoint,
                'layer': LAYER_NAME, 'aux_weight': 0.05 if args.mode == 't2' else 0.0, 'identity_maxabs': identity_maxabs,

@@ -1,0 +1,15 @@
+{
+  "status": "prepared; smoke before full short runs",
+  "modes": ["t0", "t1", "t2"],
+  "updates_each": 3000,
+  "learning_rate": 0.0001,
+  "shared_initialization": "/root/autodl-tmp/adaptive_transformer/runs/m3_baseline_rain200l_v2_seed100/best.pth",
+  "shared_data": "Rain200L train/dev manifest v1",
+  "layer": "decoder_level2.0.attn",
+  "t0": "baseline continuation",
+  "t1": "identity-initialized input-driven spatial gate",
+  "t2": "same gate plus training-only local residual target, high-residual direction",
+  "aux_loss": "0.05 MSE between gate and high-residual target",
+  "sealed_test_used": false,
+  "decision": "T2 must beat T1 under the same short-run protocol before any formal M5/M6 training"
+}

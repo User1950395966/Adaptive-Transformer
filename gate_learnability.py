@@ -143,7 +143,7 @@ def main():
         model=build_model(SEED).to(args.device).eval(); base_state_hash=parameter_hash(model)
         load_checkpoint(model,BASELINE)
         baseline_hash=parameter_hash(model)
-        gate=install_gate(model)
+        gate=install_gate(model).to(args.device)
         for parameter in model.parameters(): parameter.requires_grad=False
         for parameter in gate.gate_head.parameters(): parameter.requires_grad=True
         trainable=list(gate.gate_head.parameters())

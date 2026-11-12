@@ -177,14 +177,17 @@ def read_pair(row):
 
 
 def forward(model, image, device, records=None, reliability=None):
-    if reliability is None:
+    if reliability is None and records is None:
         return predict_float(model, image)
     x = torch.from_numpy(image).permute(2, 0, 1).unsqueeze(0).to(device=device, dtype=torch.float32)
     x, _ = pad_input(x)
     # Reliability follows exactly the input padding, then decoder_level2 scale.
-    r, _ = align_reliability(reliability, image.shape[:2], layer_scale=2)
-    r = r.to(device=device, dtype=torch.float32)
-    with capture_attention(model, [LAYER], records, reliability={LAYER: r}):
+    aligned = None
+    if reliability is not None:
+        aligned, _ = align_reliability(reliability, image.shape[:2], layer_scale=2)
+        aligned = aligned.to(device=device, dtype=torch.float32)
+    reliability_arg = None if aligned is None else {LAYER: aligned}
+    with capture_attention(model, [LAYER], records, reliability=reliability_arg):
         y, padding = predict_float(model, image)
     return y, padding
 

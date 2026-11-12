@@ -1,0 +1,105 @@
+{
+  "status": "prepared corrected run; fixed padding/capture/FP32 protocol",
+  "parent_config": "configs/local_degradation_followup_v2.json",
+  "parent_sha256": "3e49f514d50ce86f483564b93609441304fa07e674bc3790d1afc4b6d358d8b4",
+  "motivation": "separate spatial localization, residual strength, and calibration direction after frozen global Q/K weighting worsened rain-region error",
+  "scope": "bounded counterfactual diagnostic; same 30 development scenes; no sealed test; no training",
+  "seed": 20261103,
+  "inputs": {
+    "clean": "gt",
+    "original_rain": "rain",
+    "localized": "gt + gaussian_mask * (rain - gt)",
+    "global_l1": "gt + c_l1 * (rain - gt), c_l1 matches mean absolute residual of localized input",
+    "global_l2": "gt + c_l2 * (rain - gt), c_l2 matches RMS residual of localized input",
+    "float_range": "all constructed inputs remain float32 [0,1]; no uint8 round-trip",
+    "recomputed_proxy": "local 7x7 residual is recomputed for every constructed input using frozen train p95"
+  },
+  "mask": {
+    "type": "one Gaussian spatial window per scene",
+    "center_range": [
+      0.25,
+      0.75
+    ],
+    "sigma_fraction": 0.15,
+    "peak": 1.0,
+    "seeded": true
+  },
+  "matching": {
+    "l1": "sum(abs(diff_local)) / sum(abs(diff_rain))",
+    "l2": "sqrt(sum(diff_local^2) / sum(diff_rain^2))",
+    "reported": [
+      "mean_abs_residual",
+      "rms_residual",
+      "residual_area",
+      "peak_residual"
+    ]
+  },
+  "calibration": {
+    "layer": "decoder_level2.0.attn",
+    "all_heads": true,
+    "r_min": 0.05,
+    "directions": {
+      "low_residual": "r = 1 - alpha * d",
+      "high_residual": "r = 1 - alpha * (1-d)"
+    },
+    "alpha": [
+      0.25,
+      1.0
+    ],
+    "spatial_controls": [
+      "aligned",
+      "shift_y",
+      "shift_x",
+      "shift_xy"
+    ],
+    "shifts_are_fixed_before_execution": true,
+    "no_pixel_shuffle_in_new_primary_control": true
+  },
+  "regions": [
+    "all",
+    "local_core_mask_ge_0.5",
+    "local_transition_0.05_to_0.5",
+    "local_outside_mask_le_0.05",
+    "high_residual_fixed_train_p75",
+    "high_residual_and_high_gradient",
+    "low_residual_high_gradient"
+  ],
+  "instrumentation": {
+    "validate_only_before_run": true,
+    "checks": [
+      "clean_and_original_inputs",
+      "l1_l2_matching",
+      "input_bounds",
+      "capture_identity",
+      "constant_reliability_identity"
+    ],
+    "preserve_signed_effects": true
+  },
+  "statistics": {
+    "independent_n": 30,
+    "repeated_patterns_are_not_new_n": true,
+    "first8_only_for_cost_and_contract": true,
+    "scene_paired_bootstrap": true,
+    "no_test_selection": true
+  },
+  "budget": {
+    "patterns": 5,
+    "calibration_variants": 16,
+    "estimated_forwards": "2250 including 30 patterns, real captures, m0/m1 identities and 16 maps x 4 nonclean patterns x 30 scenes",
+    "full_run_requires_gpu": true
+  },
+  "stop": {
+    "do_not_expand_after_negative_result": true,
+    "positive_condition": "aligned direction must beat shifted controls in a target region without unacceptable whole-image or outside-region damage",
+    "next_training": "only a 3000-update T0/T1/T2 feasibility run after a directional local result"
+  },
+  "version": "v3_corrected_20261113",
+  "corrections": {
+    "reliability_alignment": "input reflect/replicate padding before decoder_level2 area resize; tested 321x481,481x321,320x480 against explicit reference",
+    "capture": "records must contain decoder_level2.0.attn after a real capture context with reliability=None; record L/V dimensions checked",
+    "precision": "matmul and cuDNN TF32 explicitly false; config stores backend flags",
+    "identities": "m=0 and m=1 reliability maps tested against native output at 2e-6/1e-5 tolerance",
+    "reference": "original-rain baseline compared to old v2 metric records and per-scene deltas reported"
+  },
+  "output": "runs/m4_local_v3_20261113"
+}

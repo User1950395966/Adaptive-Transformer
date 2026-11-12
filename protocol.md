@@ -79,3 +79,7 @@ M4扩大诊断在受控best和训练曲线可审查后执行；不以30步或中
 M4执行配置`diagnostic_execution_v1.json`在干预前冻结，继承`diagnostic_followup_v1.json`。独立dev场景取最低雨ID，先8只检查仪器/成本，再全部30；3层head0删除25%，h/u/a top/bottom、5随机、5三档幅值匹配。最早decoder层预定做24个单键删除，不依据组效应选层。GT残差7x7平滑；固定stride8和4096bin从1620训练对估计p75/p95，绝不拟合dev/test；所有图像输入/GT按manifest逐图SHA复核。padding先于area多尺度对齐；可靠性只注入单层全head的raw Q/K，保留原V及全部空间输出。全1与空间常数均须恢复原路径。
 
 补充雨/低残差/clean结构代理区域MSE。干预主指标clamp连续RGB MSE（float64累积）及导出PSNR，不计算干预SSIM，保留负效应。随机/打乱重复先在场景内平均，再做30场景配对bootstrap；点态95%区间只作探索，无多重比较校正。若oracle不优于原模型与空间打乱/随机，不据此训练复杂可靠性模块；即使阳性，也先第二head/其他雨版本确认。单seed与开发checkpoint选择限制须保留。官方SPAD完整对应/指标与最终测试仍独立待完成。
+
+## v0.5 交接后修正轮实验设计记录（2026-11-13）
+
+本轮局部诊断将clean场景作为独立实验单位，模式/方向/平移作为同场景重复观测；所有比较使用预先固定的场景配对bootstrap，不把重复前向计作新的独立样本。该实验设计与记录流程参考 Scientific Agent Skills 的实验设计规范：Kassis, Agarwal, He, Patel, & Brueckner, “Scientific Agent Skills: A Library of Procedural Knowledge for Research Agents,” arXiv:2609.00065 (v2), https://doi.org/10.48550/arXiv.2609.00065。

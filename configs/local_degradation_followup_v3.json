@@ -99,7 +99,7 @@
     "capture": "records must contain decoder_level2.0.attn after a real capture context with reliability=None; record L/V dimensions checked",
     "precision": "matmul and cuDNN TF32 explicitly false; config stores backend flags",
     "identities": "m=0 and m=1 reliability maps tested against native output at 2e-6/1e-5 tolerance",
-    "reference": "original-rain baseline compared to old v2 metric records and per-scene deltas reported"
+    "reference": "old v2 metric records are only a historical reference (backend not explicitly recorded); corrected run uses fixed 0.01 dB / 5e-7 MSE tolerance and reports every per-scene delta"
   },
   "output": "runs/m4_local_v3_20261113"
 }

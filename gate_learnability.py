@@ -124,6 +124,7 @@ def main():
     parser.add_argument('--device', choices=('cuda','cpu'), default='cuda')
     parser.add_argument('--output', type=Path, default=ROOT/'runs/gate_learnability_v1_20261113')
     parser.add_argument('--steps', type=int, default=500)
+    parser.add_argument('--check-only', action='store_true', help='run identity/gradient checks without any optimizer update')
     args=parser.parse_args()
     if args.output.exists(): raise FileExistsError('use a fresh output directory')
     if args.device=='cuda' and not torch.cuda.is_available(): raise RuntimeError('CUDA unavailable')
@@ -186,6 +187,11 @@ def main():
         write_json(run_dir/'dev_step0.json',{'mean_rgb_float_psnr':step0_dev_psnr,'baseline_mean_rgb_float_psnr':baseline_dev_psnr,'per_image':step0_dev_values})
         if recon_norm<=0 or (mode.startswith('t2_') and aux_norm<=0) or frozen_max>0:
             raise AssertionError(f'learnability checks failed {initial}')
+        if args.check_only:
+            write_json(run_dir/'completion.json', {'status':'component_checks_passed_training_not_run','mode':mode,
+                       'steps':0,'identity':initial,'dev_step0_psnr':step0_dev_psnr,
+                       'baseline_dev_psnr':baseline_dev_psnr,'backbone_frozen':True,'sealed_test_used':False})
+            continue
         # Reset sampler and run exact bounded budget.
         rng=random.Random(SEED); updates=[];start=time.perf_counter(); checkpoint_hash=parameter_hash(model)
         for step in range(1,args.steps+1):
@@ -212,7 +218,8 @@ def main():
                    'identity':initial,'final_gate':final_stats,'wall_seconds':time.perf_counter()-start,
                    'checkpoint':sha256(run_dir/'latest.pth'),'backbone_frozen':True,'sealed_test_used':False})
         write_json(run_dir/'dev.json',{'mean_rgb_float_psnr':dev_psnr,'per_image':dev_values})
-    write_json(args.output/'completion.json',{'status':'complete','variants':2,'steps_each':args.steps,'total_updates':args.steps*2,
+    write_json(args.output/'completion.json',{'status':'complete' if not args.check_only else 'component_checks_passed_training_not_run',
+               'variants':2,'steps_each':0 if args.check_only else args.steps,'total_updates':0 if args.check_only else args.steps*2,
                'backbone_frozen':True,'sealed_test_used':False,'formal_m5_or_m6':False})
 
 

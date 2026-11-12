@@ -189,13 +189,18 @@ def main():
         # Reset sampler and run exact bounded budget.
         rng=random.Random(SEED); updates=[];start=time.perf_counter(); checkpoint_hash=parameter_hash(model)
         for step in range(1,args.steps+1):
-            x,y=sample_batch(train_rows,ROOT/'datasets/Rain200L',2,128,rng);x,y=x.to(args.device),y.to(args.device)
-            optimizer.zero_grad(set_to_none=True);output=model(x);recon=F.l1_loss(output,y);aux=F.mse_loss(gate.last_p,target_p(x,y,gate.last_p.shape))
-            total=recon+(0.05*aux if mode.startswith('t2_') else 0*aux);total.backward()
+            optimizer.zero_grad(set_to_none=True); recon_values=[]; aux_values=[]
+            for _ in range(4):
+                x,y=sample_batch(train_rows,ROOT/'datasets/Rain200L',2,128,rng);x,y=x.to(args.device),y.to(args.device)
+                output=model(x);recon=F.l1_loss(output,y);aux=F.mse_loss(gate.last_p,target_p(x,y,gate.last_p.shape))
+                total=recon+(0.05*aux if mode.startswith('t2_') else 0*aux)
+                (total/4).backward();recon_values.append(float(recon.detach()));aux_values.append(float(aux.detach()))
             gate_norm=gradient_norm(trainable);optimizer.step()
             if step==1 or step%50==0 or step==args.steps:
-                updates.append({'step':step,'reconstruction_loss':float(recon.detach()),'auxiliary_loss':float(aux.detach()),
-                                'total_loss':float(total.detach()),'gate_gradient_norm':gate_norm,**stats(gate),'seconds':time.perf_counter()-start})
+                mean_recon=float(np.mean(recon_values));mean_aux=float(np.mean(aux_values))
+                updates.append({'step':step,'reconstruction_loss':mean_recon,'auxiliary_loss':mean_aux,
+                                'total_loss':mean_recon+(0.05*mean_aux if mode.startswith('t2_') else 0.),
+                                'gate_gradient_norm':gate_norm,**stats(gate),'seconds':time.perf_counter()-start})
         model.eval(); dev_psnr,dev_values=validate(model,dev_rows,ROOT/'datasets/Rain200L',torch.device(args.device))
         final_stats=updates[-1]
         state={'params':model.state_dict(),'optimizer':optimizer.state_dict(),'scheduler':None,'step':args.steps,

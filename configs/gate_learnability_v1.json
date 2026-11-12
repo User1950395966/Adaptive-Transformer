@@ -1,0 +1,39 @@
+{
+  "status": "predeclared bounded learnability test",
+  "scope": "frozen Rain200L controlled baseline best49000; train new decoder_level2.0 block0 gate head only",
+  "checkpoint": "runs/m3_baseline_rain200l_v2_seed100/best.pth",
+  "layer": "decoder_level2.0.attn",
+  "head_variant": "all attention heads share one spatial p/w map",
+  "formula": {
+    "p": "sigmoid(z)",
+    "w": "exp(epsilon * (p - spatial_mean(p)))",
+    "q_k": "normalize(q*sqrt(w), dim=spatial), normalize(k*sqrt(w), dim=spatial)",
+    "epsilon": 0.5,
+    "identity": "zero z gives p=0.5 constant, w=1 exactly"
+  },
+  "variants": ["t1_reconstruction_only", "t2_reconstruction_plus_proxy_p_supervision"],
+  "steps_each": 500,
+  "total_updates": 1000,
+  "patch_batch_accumulation": [128, 2, 4],
+  "learning_rate": 0.0001,
+  "optimizer": "AdamW gate parameters only",
+  "auxiliary": {
+    "target": "clip(local7x7_mean_abs(input-GT)/frozen_train_p95,0,1)",
+    "weight": 0.05,
+    "loss": "MSE(p,target)",
+    "GT_source": "train split only"
+  },
+  "fixed_seed": 20261113,
+  "dev_panel": "same fixed30 lowest numeric rain ID scenes, evaluation at step0 and step500",
+  "checks": [
+    "nonzero_nonuniform_patch_identity",
+    "clean_and_rain_step0_identity",
+    "real_gate_head_gradient",
+    "reconstruction_and_auxiliary_gradient_separately",
+    "frozen_backbone_zero_gradient",
+    "constant_weight_identity",
+    "p_w_std_saturation_dynamic_range",
+    "optimizer_rng_current_step_original_initialization_hash"
+  ],
+  "stopping": "no extension beyond 500 each; no layer/head/epsilon search; no sealed test; no formal M5/M6 claim"
+}

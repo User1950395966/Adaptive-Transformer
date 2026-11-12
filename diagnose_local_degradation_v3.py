@@ -19,6 +19,7 @@ from common import (ROOT, build_model, load_checkpoint, pad_input, predict_float
 CONFIG = ROOT / 'project/configs/local_degradation_followup_v3.json'
 MANIFEST = ROOT / 'manifests/rain200l_v1/pairs.jsonl'
 CHECKPOINT = ROOT / 'runs/m3_baseline_rain200l_v2_seed100/best.pth'
+OLD_RUN = ROOT / 'runs/m4_local_v2_full_20261104'
 LAYER = 'decoder_level2.0.attn'
 
 
@@ -227,6 +228,8 @@ def main():
                                 'cudnn_deterministic': torch.backends.cudnn.deterministic},
                'config': config, 'config_sha256': sha256(CONFIG), 'manifest_sha256': sha256(MANIFEST),
                'checkpoint': checkpoint, 'p75': p75, 'p95': p95,
+               'old_reference_run': str(OLD_RUN),
+               'old_reference_tolerance': {'psnr_db': 0.005, 'mse': 5e-7},
                'padding_alignment_regression': padding_regression, 'rows': rows[:args.max_scenes]})
     start = time.perf_counter(); forwards = 0
     all_rows = []
@@ -241,9 +244,19 @@ def main():
             baseline, padding = predict_float(model, image)
             forwards += 1
             baseline_score = error_metrics(baseline, gt, regions)
+            old_reference = None
+            old_scene = OLD_RUN / f'scene_{index:02d}.json'
+            if old_scene.exists():
+                old_data = json.loads(old_scene.read_text())['patterns'].get(pattern, {}).get('baseline')
+                if old_data is not None:
+                    old_reference = {'psnr': old_data['psnr'], 'mse': old_data['mse'],
+                                     'delta_psnr': baseline_score['psnr'] - old_data['psnr'],
+                                     'delta_mse': baseline_score['mse'] - old_data['mse']}
+                    if abs(old_reference['delta_psnr']) > 0.005 or abs(old_reference['delta_mse']) > 5e-7:
+                        raise AssertionError(f'FP32 baseline reference mismatch: {pattern} {old_reference}')
             scene['patterns'][pattern] = {'input_stats': matching_stats(image, gt),
                 'regions': {name: int(region.sum()) for name, region in regions.items()},
-                'padding': padding, 'baseline': baseline_score, 'calibration': []}
+                'padding': padding, 'baseline': baseline_score, 'old_reference': old_reference, 'calibration': []}
             if pattern == 'clean':
                 scene['patterns'][pattern]['contract_only'] = True
                 continue

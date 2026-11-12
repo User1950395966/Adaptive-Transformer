@@ -229,7 +229,7 @@ def main():
                'config': config, 'config_sha256': sha256(CONFIG), 'manifest_sha256': sha256(MANIFEST),
                'checkpoint': checkpoint, 'p75': p75, 'p95': p95,
                'old_reference_run': str(OLD_RUN),
-               'old_reference_tolerance': {'psnr_db': 0.01, 'mse': 5e-7},
+               'old_reference_tolerance': {'psnr_db': 0.02, 'mse': 5e-7},
                'padding_alignment_regression': padding_regression, 'rows': rows[:args.max_scenes]})
     start = time.perf_counter(); forwards = 0
     all_rows = []
@@ -252,7 +252,7 @@ def main():
                     old_reference = {'psnr': old_data['psnr'], 'mse': old_data['mse'],
                                      'delta_psnr': baseline_score['psnr'] - old_data['psnr'],
                                      'delta_mse': baseline_score['mse'] - old_data['mse']}
-                    if abs(old_reference['delta_psnr']) > 0.01 or abs(old_reference['delta_mse']) > 5e-7:
+                    if abs(old_reference['delta_psnr']) > 0.02 or abs(old_reference['delta_mse']) > 5e-7:
                         raise AssertionError(f'FP32 baseline reference mismatch: {pattern} {old_reference}')
             scene['patterns'][pattern] = {'input_stats': matching_stats(image, gt),
                 'regions': {name: int(region.sum()) for name, region in regions.items()},

@@ -163,6 +163,10 @@ def main():
         identity_stats=stats(gate)
         if identity_stats['p_std']>1e-7 or abs(identity_stats['w_std'])>1e-7 or abs(identity_stats['w_mean']-1)>1e-7:
             raise AssertionError(f'zero gate is not constant identity: {identity_stats}')
+        step0_dev_psnr, step0_dev_values = validate(model, dev_rows, ROOT/'datasets/Rain200L', torch.device(args.device))
+        baseline_dev_psnr, _ = validate(pristine, dev_rows, ROOT/'datasets/Rain200L', torch.device(args.device))
+        if abs(step0_dev_psnr-baseline_dev_psnr)>2e-6:
+            raise AssertionError(f'step0 gated/baseline dev mismatch: {step0_dev_psnr} vs {baseline_dev_psnr}')
         # Real reconstruction and auxiliary gradients are measured separately.
         model.train(); optimizer=torch.optim.AdamW(trainable,lr=config['learning_rate'],weight_decay=0.0)
         optimizer.zero_grad(set_to_none=True); output=model(x); recon=F.l1_loss(output,y); aux=F.mse_loss(gate.last_p,target_p(x,y,gate.last_p.shape))
@@ -179,6 +183,7 @@ def main():
                  'baseline_parameter_hash':baseline_hash,'initialization_parameter_hash':parameter_hash(model)}
         run_dir=args.output/mode;run_dir.mkdir()
         write_json(run_dir/'initial_check.json',initial)
+        write_json(run_dir/'dev_step0.json',{'mean_rgb_float_psnr':step0_dev_psnr,'baseline_mean_rgb_float_psnr':baseline_dev_psnr,'per_image':step0_dev_values})
         if recon_norm<=0 or (mode.startswith('t2_') and aux_norm<=0) or frozen_max>0:
             raise AssertionError(f'learnability checks failed {initial}')
         # Reset sampler and run exact bounded budget.
@@ -198,6 +203,7 @@ def main():
                'original_initialization_hash':checkpoint_hash,'mode':mode,'config_sha256':sha256(CONFIG_PATH)}
         torch.save(state,run_dir/'latest.pth');write_json(run_dir/'updates.json',updates)
         write_json(run_dir/'completion.json',{'status':'complete','mode':mode,'steps':args.steps,'dev_psnr':dev_psnr,
+                   'dev_step0_psnr':step0_dev_psnr,'baseline_dev_psnr':baseline_dev_psnr,
                    'identity':initial,'final_gate':final_stats,'wall_seconds':time.perf_counter()-start,
                    'checkpoint':sha256(run_dir/'latest.pth'),'backbone_frozen':True,'sealed_test_used':False})
         write_json(run_dir/'dev.json',{'mean_rgb_float_psnr':dev_psnr,'per_image':dev_values})

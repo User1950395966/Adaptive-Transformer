@@ -83,3 +83,15 @@ M4执行配置`diagnostic_execution_v1.json`在干预前冻结，继承`diagnost
 ## v0.5 交接后修正轮实验设计记录（2026-11-13）
 
 本轮局部诊断将clean场景作为独立实验单位，模式/方向/平移作为同场景重复观测；所有比较使用预先固定的场景配对bootstrap，不把重复前向计作新的独立样本。该实验设计与记录流程参考 Scientific Agent Skills 的实验设计规范：Kassis, Agarwal, He, Patel, & Brueckner, “Scientific Agent Skills: A Library of Procedural Knowledge for Research Agents,” arXiv:2609.00065 (v2), https://doi.org/10.48550/arXiv.2609.00065。
+
+## v0.6 E1冻结特征困难度probe协议（2026-11-16）
+
+本轮只执行审计后指引的E1，不修改AST-v2 attention、不增加gate、不训练M5/M6。独立实验单位为30个clean开发场景；每个场景的6个雨版本是配对重复观测。训练数据仅使用Rain200L project_split=train（270个clean场景、1620对），开发评估仅使用预先冻结的30场景、180对；sealed_test不读取。
+
+主假设H1：冻结AST-v2的decoder_level2输出特征能预测局部复原困难度，并在跨雨版本排序上超过输入残差proxy。竞争解释为输入proxy同样有效、常数或空间打乱控制不弱于probe，或probe只学习图像内容shortcut。不支持结果：feature probe未同时超过输入proxy和控制，或跨雨版本排序不稳定，则停止可靠性调制路线，交回审计转向输出/残差恢复或压缩分析。
+
+固定执行设置：checkpoint为受控49k best；特征层固定为`decoder_level2`顺序模块输出（96通道，输入/2空间）；probe为单个1×1 Conv2d(96→1)+sigmoid，无BatchNorm/额外层；目标为冻结输出与GT的RGB绝对误差通道均值，2×2 area下采样后按固定`clip(error/0.25,0,1)`归一化。先用128个固定seed校准patch估计训练目标均值作为constant图，再以seed=20261116、patch=128、batch=4、500个AdamW更新训练probe（lr=1e-3，weight_decay=1e-4），每步重新采样训练对和位置，模型权重完全冻结。probe优化目标为目标图MSE；不按开发结果挑层、容量、步数或归一化。
+
+开发比较固定为：输入残差proxy=`clip(mean(|input−frozen_output|)/0.25,0,1)`；feature probe；训练目标均值constant；空间打乱probe。打乱在probe原生feature网格上以固定seed做8×8非重叠块置换后上采样，保持均值/方差并保留块内低频平滑；报告置换前后均值、方差和邻域差。预测图不使用GT，GT只用于事后评分。
+
+主要结果预声明：每个source在30场景上报告场景内Spearman、跨6雨版本场景内排名Spearman、top-20%困难区域命中率及固定10-bin calibration；场景级bootstrap仅用于区间，不把雨版本/像素/前向计作独立n。若feature probe没有同时超过input proxy与controls，或跨雨排序均值≤0.2/方向不稳定，则E1停止；否则仅建议进入E2注入位置比较，不在本轮接入任何gate。所有结果保留逐图、逐场景和checkpoint provenance。

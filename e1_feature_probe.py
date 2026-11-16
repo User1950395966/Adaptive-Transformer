@@ -95,7 +95,7 @@ def percentile_sample(arr, q=0.2):
     return set(ix.tolist())
 
 
-def evaluate_source(source, pred, target, max_pixels=4096):
+def evaluate_source(source, target, max_pixels=4096):
     p = np.asarray(source, dtype=np.float32).reshape(-1)
     t = np.asarray(target, dtype=np.float32).reshape(-1)
     if p.size > max_pixels:
@@ -203,7 +203,7 @@ def main():
             gt_t = torch.from_numpy(gt).permute(2, 0, 1).unsqueeze(0).to(device)
             gtpad, _ = pad_input(gt_t)
             t = target_map(predpad, gtpad)[0, 0].cpu().numpy()
-            ip = input_proxy(pred.new_tensor(xpad[..., :a.shape[0], :a.shape[1]]), pred)[0, 0].cpu().numpy()
+            ip = input_proxy(xpad[..., :a.shape[0], :a.shape[1]], pred)[0, 0].cpu().numpy()
             fp_native = torch.sigmoid(probe(feat))[0, 0].cpu().numpy()
             # Feature map is on padded input/2; crop then upscale to original output grid.
             fh, fw = (a.shape[0] + padding['pad_bottom']) // 2, (a.shape[1] + padding['pad_right']) // 2

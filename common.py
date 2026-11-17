@@ -47,9 +47,10 @@ def provenance():
             'device': 'cpu'}
 
 
-def build_model(seed=20261029):
+def build_model(seed=None):
     provenance()
-    torch.manual_seed(seed)
+    if seed is not None:
+        torch.manual_seed(seed)
     spec = importlib.util.spec_from_file_location('pinned_astv2_arch', ARCH)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -14,7 +14,7 @@ def prior_maps(image, thresholds):
     hp=image-F.avg_pool2d(image,3,1,1)
     phi_hp=hp.abs().mean(1,keepdim=True)
     phi_cc=hp.std(1,unbiased=False,keepdim=True)/(hp.abs().mean(1,keepdim=True)+1e-6)
-    thp=thresholds['phi_hp'].to(image.device); thc=thresholds['phi_cc'].to(image.device)
+    thp=torch.as_tensor(thresholds['phi_hp'],device=image.device); thc=torch.as_tensor(thresholds['phi_cc'],device=image.device)
     return (phi_hp/thp.clamp_min(1e-6)).clamp(0,1),(phi_cc/thc.clamp_min(1e-6)).clamp(0,1)
 
 def pad_feature(x):

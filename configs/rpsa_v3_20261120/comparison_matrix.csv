@@ -1,0 +1,6 @@
+stage,method,source,gt_allowed,primary_question,stop_if_failed
+V1,r_hat/u_hat,rain+frozen feature,dev scoring only,逐图雨残差fidelity,true
+V2,s_hat,rain+frozen decoder_level2,train loss/dev scoring,跨雨稳定结构,true
+V3,S_bg/S_rain,prior maps and frozen qkv,dev oracle scoring only,key选择动作性,true
+V4,T0-T6,frozen backbone plus 500 update components,dev scoring,分支干预,false
+V5,T0/T1/T2,two seeds and fixed short training,dev scoring,短程质量收益,true

@@ -1,0 +1,5 @@
+{
+  "rain_residual_fidelity": {"prediction": "r_hat/u_hat", "target": "r_star=clip(mean_c(abs(I-Y))/tau_r,0,1); u_star=clip(local_std_3x3(r_star)/tau_u,0,1)", "cross_rain_required": false},
+  "stable_structure": {"prediction": "independent s_hat head", "target": "s_star=clip(mean_c(abs(Sobel_x(Y))+abs(Sobel_y(Y)))/tau_s,0,1)", "cross_rain_required": true},
+  "actionability": {"prediction": "key/value sets and branch outputs", "controls": ["similarity", "random", "block-shuffle", "oracle", "constant"]}
+}

@@ -1,0 +1,97 @@
+{
+  "protocol": "RPSA_v3",
+  "date": "2026-11-20",
+  "checkpoint_sha256": "46b4ef422a2729af2ecb53fc8770afceff6894702fd457a894562712b7c5e72a",
+  "manifest_sha256": "c966ffbbc273e23253527268c67d85115bedd2f03423935a64131ea60fa51214",
+  "split": {
+    "train_pairs": 1620,
+    "train_scenes": 270,
+    "dev_pairs": 180,
+    "dev_scenes": 30,
+    "sealed_test_pairs": 200
+  },
+  "layer": "decoder_level2.0.attn",
+  "window": 8,
+  "heads": 4,
+  "channels": 96,
+  "k": 24,
+  "coverage_tokens": [
+    0,
+    7,
+    56,
+    63
+  ],
+  "seeds": [
+    20261119,
+    20261120
+  ],
+  "updates": {
+    "predictor": 500,
+    "v4": 500,
+    "v5": {
+      "frozen": 500,
+      "unfrozen": 2500
+    }
+  },
+  "precision": "FP32",
+  "allow_tf32": false,
+  "sealed_test_used": false,
+  "gt_usage": "train losses and dev post-hoc scoring/oracle controls only",
+  "bootstrap": {
+    "unit": "clean_scene",
+    "n": 10000,
+    "seed": 20261119
+  },
+  "implementation_frozen_at": "2026-11-22T15:37:07.171381+00:00",
+  "invalidated_run": "V0_V2/INVALIDATED.json",
+  "stage_order": [
+    "V0 (zero updates)",
+    "V1 (zero updates)",
+    "V2 (500 structure-head updates)",
+    "V3 (zero adapter updates)",
+    "V4 only if V3 passes",
+    "V5 only if V1/V3/V4 pass"
+  ],
+  "prior_metric_grid": "padded full-resolution as original P1, not cropped; restoration metrics crop to original image",
+  "uncertainty_target": "normalize local std(r_star) by LOCKED tau_u=0.07572679221630096 and clip; original saved u head remains unchanged",
+  "structure_head": {
+    "architecture": "Conv1x1(97,1) sigmoid on 96 frozen feature channels plus input per-channel Sobel",
+    "seed": 20261120,
+    "updates": 500,
+    "batch": 8,
+    "patch": 128,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "loss": "L1",
+    "tau_s": "exact all-pixel train-only p95 with all 1620 pair repeats",
+    "sobel": "per-channel zero-padded Sobel kernels /8; mean abs(gx)+abs(gy), no pre-normalization clip"
+  },
+  "calibration": "10 equal-width bins [0,.1),...,[.9,1], weighted absolute mean prediction-target difference; ties counted once",
+  "constant_topq": "analytic expected overlap=q, no spatial tie artifact",
+  "v2_cross_controls": {
+    "independent_block_shuffle": "independent deterministic 8x8 block permutations for each image; cross-rain spatial null",
+    "shared_block_shuffle": "same permutation, reported as invariance sensitivity, not stability null"
+  },
+  "v2_collapse": "predicted variance >1e-8; gradient energy and centered high-frequency power ratio above Gaussian sigma8 smooth control",
+  "v3_selector": {
+    "score_bg": "cos(q,k) + 0.25*s_hat(k) - 0.50*r_hat(k)",
+    "score_rain": "cos(q,k) + 0.50*r_hat(k)",
+    "coefficient_provenance": "retain v2 coefficients 0.50 and 0.25; v3 replaces background uncertainty term by independent clean structure term; no lambda search",
+    "token_layout": "head/channel axes and spatial tokens preserved explicitly; cosine normalized per 24-dim token",
+    "high_residual_region": "exact top20% of area-downsampled padded r_star at feature grid, stable pixel-index ties",
+    "structure_region": "exact top20% of area-downsampled padded s_star at feature grid",
+    "selection_unit": "all 64 queries per window, all 4 heads; aggregate windows/heads/queries within image then six rain versions within scene",
+    "stable_increment": "paired scene bootstrap lower 95% CI >0 against both random and shuffle for rain/high-residual and bg/structure fractions",
+    "rng": "fixed 20261119 per sample for random selector, same K=24 and 4 anchors"
+  },
+  "v4_predeclared_regions": {
+    "high_r": "top20 r_star",
+    "low_r": "bottom20 r_star",
+    "structure": "top20 s_star",
+    "external": "complement of union high_r and structure",
+    "direction": "T2 regional MSE lower than T1 in high_r or structure; branch-off MSE rises in corresponding high_r/structure region"
+  },
+  "v4_T3": "train with independent deterministic block-shuffle priors; constant is matched endpoint intervention",
+  "v4_T6": "endpoint dev-only Oracle intervention of T2; no Oracle training on dev",
+  "sealed_test_images_read": 0
+}

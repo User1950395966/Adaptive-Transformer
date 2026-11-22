@@ -1,0 +1,5 @@
+# RPSA v3 metric audit
+
+All image metrics are computed after the locked input/target padding and cropped to the original image. Scene summaries average the six paired rain versions; bootstrap resamples 30 clean scenes. Spearman uses scipy with ties; Pearson is the centered pixel correlation. Top-q overlap is intersection divided by q-set size. GT is read only for training targets or dev post-hoc scoring/oracle controls. The prior `r_hat` cross-rain threshold is not a V1 condition; GT residual cross-rain stability is recorded as a construct audit.
+
+Correction before valid execution: prior maps use the original P1 padded full-resolution grid, preserving reproduction; restoration RGB/LPIPS crops to original size. u_star includes normalized/clipped local std as v3 specifies; original v2 u_head was trained against unnormalized std. Sobel applies abs before RGB averaging. Cross-rain independent shuffle null and shared-shuffle invariance control are distinguished. No adaptive parameter search.

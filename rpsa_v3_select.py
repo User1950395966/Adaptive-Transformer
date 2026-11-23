@@ -34,8 +34,8 @@ def scalar_windows(a):
 def stat(indices, target, region):
     # indices [W,H,Q,K], target [W,64], region [H,W] positions represented as global window vector
     W,H,Q,K=indices.shape
-    reg=region.reshape(-1).astype(bool)
-    pos=torch.from_numpy(reg).cuda()[None,:].expand(W,-1)
+    reg=np.asarray(region).astype(bool)
+    pos=torch.from_numpy(reg).cuda()
     chosen=pos.gather(1,indices.reshape(W,H*Q*K).clamp(0,63))
     frac=float(chosen.float().mean())
     # selected target value and gradient proxy at keys

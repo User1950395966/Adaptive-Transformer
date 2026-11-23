@@ -43,11 +43,14 @@ def stat(indices, target, region):
     return frac,float(tv.mean())
 
 def overlap(a,b):
-    aa=a.unsqueeze(-1); bb=b.unsqueeze(-2)
-    inter=(aa==bb).any(-1).float().mean()
-    jac=(aa==bb).any(-1).sum(-1).float(); jac=jac/(2*a.shape[-1]-jac)
-    dice=2*jac*a.shape[-1]/(2*a.shape[-1])
-    return float(inter),float(jac.mean()),float(dice.mean())
+    # Convert 24 token ids to a 64-token occupancy tensor. This is exact and
+    # avoids the O(W*H*Q*K*K) broadcast that made the six-rain audit impractical.
+    aa=a.detach().cpu().numpy() if torch.is_tensor(a) else np.asarray(a)
+    bb=b.detach().cpu().numpy() if torch.is_tensor(b) else np.asarray(b)
+    ma=np.zeros(aa.shape[:-1]+(64,),dtype=bool); mb=np.zeros(bb.shape[:-1]+(64,),dtype=bool)
+    np.put_along_axis(ma,aa[...,None],True,axis=-1); np.put_along_axis(mb,bb[...,None],True,axis=-1)
+    inter=(ma&mb).sum(-1).astype(float); union=(ma|mb).sum(-1).astype(float)
+    return float((inter/24).mean()),float((inter/union.clip(1)).mean()),float((2*inter/48).mean())
 
 def entropy(indices):
     z=np.bincount(indices.reshape(-1),minlength=64).astype(float); p=z/z.sum();p=p[p>0];return float(-(p*np.log(p)).sum()/np.log(64))

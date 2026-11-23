@@ -10,6 +10,16 @@ from rpsa_model import PriorPredictor,prior_maps,state_hash
 from rpsa_v3_common import *
 from rpsa_v3_select import select_sets,qkv_tokens,scalar_windows
 
+def qkv_batch(attn, feat):
+ qkv=attn.qkv_dwconv(attn.qkv(feat)); b,_,h,w=qkv.shape; dim=qkv.shape[1]//3; heads=attn.num_heads; c=dim//heads; out=[]
+ for z in qkv.chunk(3,1):
+  z=F.pad(z,(0,(-w)%8,0,(-h)%8),mode='reflect');hp,wp=z.shape[-2:]
+  out.append(z.reshape(b,heads,c,hp//8,8,wp//8,8).permute(0,3,5,1,4,6,2).reshape(b,-1,heads,64,c))
+ q,k,v=out;return F.normalize(q,dim=-1),F.normalize(k,dim=-1),v
+def scalar_batch(z):
+ b,_,h,w=z.shape;z=F.pad(z,(0,(-w)%8,0,(-h)%8),mode='reflect');hp,wp=z.shape[-2:]
+ return z.reshape(b,hp//8,8,wp//8,8).permute(0,1,3,2,4).reshape(b,-1,64)
+
 class V4Adapter(nn.Module):
  def __init__(self,old,thresholds,tau_s,mode='rpsa'):
   super().__init__();self.base=old;self.thresholds=thresholds;self.tau_s=tau_s;self.mode=mode;self.heads=old.num_heads;self.dim=old.qkv.in_channels
@@ -17,24 +27,24 @@ class V4Adapter(nn.Module):
   self.prior=None;self.edge=None;self.ablation='normal';self.collect=False;self.last={}
  def forward(self,x):
   fast=self.base(x); b,c,h,w=x.shape; phi=self.prior; edge=self.edge
-  q,k,v=qkv_tokens(self.base,x); sim=torch.einsum('whqc,whkc->whqk',q,k)
+  q,k,v=qkv_batch(self.base,x); sim=torch.einsum('bwhqc,bwhkc->bwhqk',q,k)
   rh,_=self.rain(x,*phi); sh=self.structure(x,edge)
-  rp=scalar_windows(array(rh));sp=scalar_windows(array(sh));
-  if self.mode=='shuffle': rp=scalar_windows(shuffle(array(rh)).astype(np.float32));sp=scalar_windows(shuffle(array(sh)).astype(np.float32))
+  rp=scalar_batch(rh);sp=scalar_batch(sh)
+  if self.mode=='shuffle': rp=scalar_batch(torch.roll(rh,(1,1),(-2,-1)));sp=scalar_batch(torch.roll(sh,(1,1),(-2,-1)))
   elif self.mode=='constant': rp=rp.mean(-1,keepdim=True).expand_as(rp);sp=sp.mean(-1,keepdim=True).expand_as(sp)
-  bg=sim+0.25*sp[:,None,None,:]-0.50*rp[:,None,None,:];rain=sim+0.50*rp[:,None,None,:]
-  if self.mode=='dense': ib=ir=torch.arange(64,device=x.device).view(1,1,1,64).expand(sim.shape[0],self.heads,64,64)
+  bg=sim+0.25*sp[:,:,None,None,:]-0.50*rp[:,:,None,None,:];rain=sim+0.50*rp[:,:,None,None,:]
+  if self.mode=='dense': ib=ir=torch.arange(64,device=x.device).view(1,1,1,1,64).expand(sim.shape[0],sim.shape[1],self.heads,64,64)
   else: ib=select_sets(bg);ir=select_sets(rain)
   def agg(score,inds):
-   kk=k.unsqueeze(2).expand(-1,-1,-1,64,-1);vv=v.unsqueeze(2).expand_as(kk);ii=inds.unsqueeze(-1).expand(*inds.shape,k.shape[-1]);
-   return (torch.softmax(torch.gather(score,-1,inds),-1).unsqueeze(-1)*torch.gather(vv,3,ii)).sum(-2)
+   kk=k.unsqueeze(3).expand(-1,-1,-1,-1,64,-1);vv=v.unsqueeze(3).expand_as(kk);ii=inds.unsqueeze(-1).expand(*inds.shape,k.shape[-1]);
+   return (torch.softmax(torch.gather(score,-1,inds),-1).unsqueeze(-1)*torch.gather(vv,4,ii)).sum(-2)
   ob=agg(bg,ib);orr=agg(rain,ir)
   if self.ablation=='no_bg':ob=torch.zeros_like(ob)
   if self.ablation=='no_rain':orr=torch.zeros_like(orr)
   def merge(z):
    # windows, heads, q, c -> BCHW, with q as spatial token order
-   z=z.reshape(1,-1,self.dim,64); nh=(h+7)//8;nw=(w+7)//8
-   z=z.reshape(1,nh,nw,self.dim,8,8).permute(0,3,1,4,2,5).reshape(1,self.dim,nh*8,nw*8)
+   z=z.reshape(b,-1,self.dim,64); nh=(h+7)//8;nw=(w+7)//8
+   z=z.reshape(b,nh,nw,self.dim,8,8).permute(0,3,1,4,2,5).reshape(b,self.dim,nh*8,nw*8)
    return z[...,:h,:w]
   obm=merge(ob);orm=merge(orr);delta=self.delta(torch.cat([obm,orm,x],1));
   self.last={'bg':obm.detach(),'rain':orm.detach(),'delta':delta.detach(),'r_hat':rh.detach(),'s_hat':sh.detach(),'bg_indices':ib.detach(),'rain_indices':ir.detach()}

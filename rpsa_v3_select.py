@@ -96,7 +96,10 @@ def main():
                 rec[f'{name}_{region}_frac']=frac;rec[f'{name}_{region}_value']=val
         for pred_name,oracle_name in [('S_bg_pred','S_bg_oracle'),('S_rain_pred','S_rain_oracle')]:
             ov,j,d=overlap(sels[pred_name],sels[oracle_name]); rec[pred_name+'_oracle_overlap']=ov;rec[pred_name+'_oracle_jaccard']=j;rec[pred_name+'_oracle_dice']=d
-        rows.append(rec);per_scene_maps.setdefault(row['scene_id'],[]).append(sels)
+        rows.append(rec)
+        # Selection indices are audit records; keep them on CPU so 180 images
+        # cannot accumulate feature-sized CUDA allocations.
+        per_scene_maps.setdefault(row['scene_id'],[]).append({name: ind.cpu() for name, ind in sels.items()})
         if (ii+1)%30==0: print(f'V3 {ii+1}/180',flush=True)
       handle.remove()
       # cross-rain set overlap for predicted branches, scene-level paired values.

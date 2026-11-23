@@ -133,6 +133,7 @@ def main():
               'pred_vs_shuffle_rain':np.mean([z['rain_high_frac'] for z in selectors['S_rain_pred']])>np.mean([z['rain_high_frac'] for z in selectors['S_shuffle']]),
               'pred_vs_shuffle_bg':np.mean([z['structure_high_frac'] for z in selectors['S_bg_pred']])>np.mean([z['structure_high_frac'] for z in selectors['S_shuffle']])}
       csv_write(out/'per_image_wide.csv',rows);csv_write(out/'per_image_long.csv',long);csv_write(out/'per_scene.csv',lscene);csv_write(out/'cross_rain_per_scene.csv',pairs)
+      checks={k:bool(v) for k,v in checks.items()}
       summary={'stage':'V3','judgment':'pass' if all(checks.values()) else 'fail','checks':checks,'means':{s:{k:boot([z[k] for z in selectors[s]]) for k in ('rain_high_frac','structure_high_frac','rain_high_value','structure_high_value','oracle_overlap','oracle_jaccard') if k in selectors[s][0]} for s in selectors},'cross_rain':{s:{k:boot([z[k] for z in pairs if z['selector']==s]) for k in ('overlap','jaccard','dice')} for s in ('S_bg_pred','S_rain_pred','S_shuffle')},'scene_count':30,'images':180,'selectors':['S_bg_pred','S_rain_pred','S_bg_oracle','S_rain_oracle','S_sim','S_random','S_shuffle'],'sealed_test_used':False,'oracle_deployable':False}
       write_json(out/'summary.json',summary);print(json.dumps(summary,ensure_ascii=False),flush=True)
     except BaseException:

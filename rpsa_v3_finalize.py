@@ -10,7 +10,7 @@ def fnum(v):return f'{v:.8g}'
 def load(path):return json.loads(Path(path).read_text())
 
 def main():
-    v0=load(RUN/'V0/summary.json');v1=load(RUN/'V1/summary.json');v2=load(RUN/'V2/summary.json');v3=load(RUN/'V3_raw/summary.json');v4=load(VALID/'endpoint/summary.json')
+    v0=load(RUN/'V0/summary.json');v1=load(RUN/'V1/summary.json');v2=load(RUN/'V2/summary.json');v3=load(RUN/'V3_raw/summary.json');v4=load(VALID/'endpoint/summary.json'); final_keys=load(VALID/'final_keys/summary.json')
     states={'V0':v0['judgment'],'V1':v1['judgment'],'V2':v2['judgment'],'V3':v3['judgment'],'V4':v4['judgment'],'V5':'not_executed'}
     if v4['judgment']=='pass':
         category='V4通过，V5尚待执行；不得当作方法成功'
@@ -25,7 +25,7 @@ def main():
     index={'stage_judgments':states,'classification':category,'latest_code_commit':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
            'code_commits':commits,'checkpoint_sha256':sha256(CHECKPOINT),
            'manifest_sha256':sha256(ROOT/'manifests/rain200l_v1/pairs.jsonl'),
-           'protocol_sha256':sha256(RUN/'protocol.json'),'stages':{s:str(p) for s,p in [('V0',RUN/'V0'),('V1',RUN/'V1'),('V2',RUN/'V2'),('V3',RUN/'V3_raw'),('V4',VALID)]},
+           'protocol_sha256':sha256(RUN/'protocol.json'),'gradient_audit':str(VALID/'gradient_audit'),'final_key_audit':str(VALID/'final_keys'),'stages':{s:str(p) for s,p in [('V0',RUN/'V0'),('V1',RUN/'V1'),('V2',RUN/'V2'),('V3',RUN/'V3_raw'),('V4',VALID)]},
            'invalid_or_failed_runs':invalid,'not_executed':['V5 (unless V4 gate passes)','long training','efficiency','sealed test'],
            'sealed_test_used':False,'sealed_test_images_read':0,'warning_notes':['Torchvision pretrained/weights deprecation warnings are retained in logs','cuDNN plan fallback warning filtered; FP32/TF32 off throughout'],
            'inference_grid':'Prior metrics use locked padded grid; restoration metrics crop original image; Oracle is dev-only endpoint substitution'}
@@ -67,7 +67,12 @@ def main():
     for k,z in v4['output_mae_bootstrap'].items():lines.append(f'- {k}：{fnum(z["mean"])}，scene 95% CI [{fnum(z["lo95"])}, {fnum(z["hi95"])}]。')
     lines+=['','区域配对差（MSE）：','']
     for k,z in v4['region_contrasts'].items():lines.append(f'- {k}：{fnum(z["mean"])}，95% CI [{fnum(z["lo95"])}, {fnum(z["hi95"])}]。')
-    lines+=['','## 失效运行与未执行项','',
+    lines+=['','终点key增量（同一最终T2，配对scene bootstrap）：','']
+    for branch, table in final_keys['contrast_bootstrap'].items():
+        for key,z in table.items():lines.append(f'- {branch} {key}：{fnum(z["mean"])}，95% CI [{fnum(z["lo95"])}, {fnum(z["hi95"])}]。')
+    lines+=['- 初始/终点全部参数hash、分支激活RMS和梯度见 `'+str(VALID/'gradient_audit/initial_final_gradients.csv')+'`；完整逐更新日志在T1–T5目录。',
+            '- 低雨区MSE虽有小幅下降，高雨区与结构区均未达到预声明改善；关闭相应分支反而改善目标区误差，方向与预声明机制相反。',
+            '', '## 失效运行与未执行项','',
             '- 首次V0_V2混跑、历次V3实现失败以及旧V4不匹配损失/未规范LPIPS的训练与评估均保留并作废；这些数字不参与上述阶段判断。',
             '- 旧V4所有checkpoint整体无效；正式V4没有继承它们。旧入口已禁止执行。',
             '- 完整失败/中止目录在evidence_index.json，原始traceback、收据及INVALIDATED.json保留。',
@@ -80,6 +85,14 @@ def main():
     small=review.parent/'RPSA_v3_20261120'
     for name in ['protocol.json','constructs.json','comparison_matrix.csv','stop_rules.md','metric_audit.md','evidence_index.json']:
         shutil.copy2(RUN/name,small/name)
+    shutil.copy2(VALID/'final_keys/summary.json',small/'V4_final_keys_summary.json')
+    shutil.copy2(VALID/'gradient_audit/initial_final_gradients.csv',small/'V4_initial_final_gradients.csv')
+    hashes={}
+    for c in ['T1','T2','T3','T4','T5']:
+        hashes[c]=load(VALID/c/'summary.json')
+        hashes[c]['checkpoint_file_sha256']=sha256(VALID/c/'final.pth')
+    write_json(RUN/'parameter_hashes.json',hashes)
+    shutil.copy2(RUN/'parameter_hashes.json',small/'parameter_hashes.json')
     for stage,path in [('V0',RUN/'V0'),('V1',RUN/'V1'),('V2',RUN/'V2'),('V3',RUN/'V3_raw'),('V4',VALID/'endpoint')]:
         shutil.copy2(path/'summary.json',small/(stage+'_summary.json'))
     print(json.dumps(states),flush=True)

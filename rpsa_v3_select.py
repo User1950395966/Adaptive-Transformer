@@ -47,8 +47,11 @@ def overlap(a,b):
     # avoids the O(W*H*Q*K*K) broadcast that made the six-rain audit impractical.
     aa=a.detach().cpu().numpy() if torch.is_tensor(a) else np.asarray(a)
     bb=b.detach().cpu().numpy() if torch.is_tensor(b) else np.asarray(b)
-    ma=np.zeros(aa.shape[:-1]+(64,),dtype=bool); mb=np.zeros(bb.shape[:-1]+(64,),dtype=bool)
-    np.put_along_axis(ma,aa[...,None],True,axis=-1); np.put_along_axis(mb,bb[...,None],True,axis=-1)
+    shape=aa.shape[:-1]
+    maf=np.zeros((int(np.prod(shape)),64),dtype=bool); mbf=np.zeros_like(maf)
+    rr=np.arange(maf.shape[0])[:,None]
+    maf[rr,aa.reshape(-1,aa.shape[-1])]=True; mbf[rr,bb.reshape(-1,bb.shape[-1])]=True
+    ma=maf.reshape(*shape,64); mb=mbf.reshape(*shape,64)
     inter=(ma&mb).sum(-1).astype(float); union=(ma|mb).sum(-1).astype(float)
     return float((inter/24).mean()),float((inter/union.clip(1)).mean()),float((2*inter/48).mean())
 

@@ -2,7 +2,7 @@
 import json,random
 import torch
 import lpips
-from common import write_json
+from common import write_json,build_model,load_checkpoint
 from rpsa_common import load_rows,sample_batch
 from rpsa_v3_common import *
 from rpsa_v3_adapter import RPSAv3,module_hash
@@ -14,6 +14,9 @@ def main():
     write_json(out/'receipt.json',receipt('V4_gradient_audit'))
     x,y=sample_batch(tr,8,128,random.Random(SEED));x=x.cuda();y=y.cuda()
     metric=lpips.LPIPS(net='alex',version='0.1').cuda().eval().requires_grad_(False)
+    base=build_model(seed=None).cuda().eval().requires_grad_(False)
+    load_checkpoint(base,CHECKPOINT)
+    with torch.no_grad():reference=base(x)
     rows=[]
     for cond in ['T1','T2','T3','T4','T5']:
         for endpoint in ['initial','final']:
@@ -25,7 +28,9 @@ def main():
             for name in ['bg','rain','delta']:
                 if tensors[name].requires_grad:tensors[name].retain_grad()
             loss,_=loss_terms(m,x,y,output,metric);loss.backward()
-            rec={'condition':cond,'endpoint':endpoint,'loss':float(loss),'new_hash':nh,'backbone_hash':bh}
+            rec={'condition':cond,'endpoint':endpoint,'loss':float(loss),'new_hash':nh,'backbone_hash':bh,
+                 'max_abs_to_frozen_baseline':float((output.detach()-reference).abs().max())}
+            if endpoint=='initial':assert rec['max_abs_to_frozen_baseline']<=1e-6
             for name in ['bg','rain','delta']:
                 tensor=tensors[name]
                 rec[name+'_output_rms']=float(tensor.detach().square().mean().sqrt())

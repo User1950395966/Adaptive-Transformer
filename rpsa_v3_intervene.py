@@ -132,7 +132,7 @@ def run(out):
     ci=summarize(contrasts);di=summarize(change_scene);sc=summarize(scenes,('condition',));kc=summarize(key_scene,('branch',))
     directional=ci['T2_minus_T1_high_r_mse']['mean']<0 or ci['T2_minus_T1_structure_mse']['mean']<0
     key_directions=kc['rain']['rain_high_frac']['mean']>kc['bg']['rain_high_frac']['mean'] and kc['bg']['structure_high_frac']['mean']>kc['rain']['structure_high_frac']['mean']
-    checks={'step0_identity':json.loads((VALID/'preflight/summary.json').read_text())['judgment']=='pass',
+    checks={'step0_identity':json.loads((VALID/'preflight/summary.json').read_text())['judgment']=='pass' and (VALID/'gradient_audit/summary.json').exists(),
         'T2_vs_T1_direct_mae_ge_1e-5':di['T1_mae']['mean']>=1e-5,
         'both_branch_interventions_measurable':di['T2_no_bg_mae']['mean']>=1e-8 and di['T2_no_rain_mae']['mean']>=1e-8,
         'prior_interventions_measurable':di['T2_shuffle_mae']['mean']>=1e-8 and di['T2_constant_mae']['mean']>=1e-8,

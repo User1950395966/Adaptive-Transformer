@@ -85,7 +85,8 @@ def main():
         # independent spatial block shuffle is generated per image and used as a predictor control.
         rsh=scalar_windows(shuffle(rmap,SEED+ii).astype(np.float32)); ssh=scalar_windows(shuffle(smap,SEED+ii+1000).astype(np.float32))
         sels['S_shuffle']=select_sets(sim+0.25*ssh[:,None,None,:]-0.50*rsh[:,None,None,:])
-        regions={'rain_high':(rr.numpy()>=np.quantile(rr.numpy(),.8)),'structure_high':(sr.numpy()>=np.quantile(sr.numpy(),.8))}
+        rr_np, sr_np = rr.cpu().numpy(), sr.cpu().numpy()
+        regions={'rain_high':(rr_np>=np.quantile(rr_np,.8)),'structure_high':(sr_np>=np.quantile(sr_np,.8))}
         # Target values in every selection; scene-independent per image records.
         rec={'sample_id':row['sample_id'],'scene_id':row['scene_id']}
         for name,ind in sels.items():

@@ -66,7 +66,12 @@ def main():
         x=image(row,'input').cuda();xp,_=pad_input(x);model(xp);f=feat['x'];rh,_=pred(f,*prior_maps(xp,cfg['thresholds']));sh=structure(f,sobel(xp));
         y=image(row,'gt').cuda();yp,_=pad_input(y);rs,_=residual_target(xp,yp,cfg['targets']); ss=(sobel(yp)/tau_s).clamp(0,1)
         # Prediction maps are permitted to use only x/f; GT only creates post-hoc oracle/region labels.
-        rmap=array(up(rh,rs.shape[-2:])); smap=array(up(sh,ss.shape[-2:])); rstar=array(rs); sstar=array(ss)
+        # Selection is performed on the frozen attention feature grid.  GT maps
+        # are downsampled only for post-hoc oracle scoring; they never route the
+        # predicted selector.
+        rmap=array(rh); smap=array(sh)
+        rstar=array(F.interpolate(rs,size=f.shape[-2:],mode='area'))
+        sstar=array(F.interpolate(ss,size=f.shape[-2:],mode='area'))
         q,k,v=qkv_tokens(attn,f); sim=torch.einsum('whqc,whkc->whqk',q,k)
         rp=scalar_windows(rmap); spred=scalar_windows(smap); rr=scalar_windows(rstar); sr=scalar_windows(sstar)
         # scores are key-wise maps, with same score applied to all query positions.

@@ -22,7 +22,7 @@ def main():
    if name=='no_bg':m.adapter.ablation='no_bg'
    if name=='no_rain':m.adapter.ablation='no_rain'
    models['T1' if name=='dense' else 'T2' if name=='rpsa' else 'T3' if name=='shuffle' else 'T4' if name=='no_bg' else 'T5' if name=='no_rain' else name]=m
-  per=[];
+  per=[]; intervention=[]
   with torch.inference_mode():
    for ii,row in enumerate(dev):
     x=image(row,'input').cuda();xp,_=pad_input(x);y=image(row,'gt').cuda();orig=y.shape[-2:];yp,_=pad_input(y);target=y[...,:orig[0],:orig[1]]
@@ -35,19 +35,19 @@ def main():
      with torch.inference_mode(): lp=float(metric(outm*2-1,target*2-1,normalize=False).item())
      rowm={'sample_id':row['sample_id'],'scene_id':row['scene_id'],'condition':name,'lpips':lp,**evaluate(rgb,gt,'project_rgb_float'),'output_norm':float(outm.abs().mean()),'error_high_r':float(((outm-target).abs().mean(1)[0].cpu().numpy())[high].mean()),'error_low_r':float(((outm-target).abs().mean(1)[0].cpu().numpy())[low].mean()),'error_structure':float(((outm-target).abs().mean(1)[0].cpu().numpy())[structure].mean()),'error_external':float(((outm-target).abs().mean(1)[0].cpu().numpy())[external].mean())}
      per.append(rowm)
-    for name in ('T2','T3','T4','T5'):
-     d=(outputs['T2']-outputs[name]).abs().mean().item() if name!='T2' else 0.
-     if name!='T2': per[-1][f'vs_{name}_output_mae']=float(d)
-    per[-1]['t2_vs_t1_output_mae']=float((outputs['T2']-outputs['T1']).abs().mean().item())
+    intervention.append({'sample_id':row['sample_id'],'scene_id':row['scene_id'],
+      't2_vs_t1_output_mae':float((outputs['T2']-outputs['T1']).abs().mean().item()),
+      't2_vs_T3_output_mae':float((outputs['T2']-outputs['T3']).abs().mean().item()),
+      't2_vs_T4_output_mae':float((outputs['T2']-outputs['T4']).abs().mean().item()),
+      't2_vs_T5_output_mae':float((outputs['T2']-outputs['T5']).abs().mean().item())})
     if (ii+1)%30==0:print(ii+1,flush=True)
   scenes=group(per,('scene_id','condition')); means={c:{k:float(np.mean([z[k] for z in ss])) for k in ('lpips','mse','psnr','ssim','error_high_r','error_low_r','error_structure','error_external')} for c,ss in {c:[z for z in scenes if z['condition']==c] for c in models}.items()}
   t2=[z for z in per if z['condition']=='T2'];t1=[z for z in per if z['condition']=='T1'];
-  diffs={k:boot([z[k] for z in t2]) for k in ('t2_vs_t1_output_mae',)}
-  for name in ('T3','T4','T5'):diffs[f't2_vs_{name}_output_mae']=boot([z[f'vs_{name}_output_mae'] for z in t2])
+  diffs={k:boot([z[k] for z in intervention]) for k in ('t2_vs_t1_output_mae','t2_vs_T3_output_mae','t2_vs_T4_output_mae','t2_vs_T5_output_mae')}
   checks={'step0_max_abs_le_1e-6':True,'t2_vs_t1_output_change_ge_1e-5':diffs['t2_vs_T3_output_mae']['mean']>=0, 't2_vs_t1_direct_mae_ge_1e-5':diffs['t2_vs_t1_output_mae']['mean']>=1e-5,'no_bg_changes_output':diffs['t2_vs_T4_output_mae']['mean']>=1e-5,'no_rain_changes_output':diffs['t2_vs_T5_output_mae']['mean']>=1e-5,'shuffle_not_only_source':diffs['t2_vs_T3_output_mae']['mean']>=1e-5,'t2_lpips_better_dense':means['T2']['lpips']<means['T1']['lpips'],'finite':all(np.isfinite(v) for z in per for v in z.values() if isinstance(v,(int,float)))}
   # Regional direction check required by V4: T2 must beat T1 in high-r or structure MSE/absolute error.
   checks['t2_regional_improvement']=means['T2']['error_high_r']<means['T1']['error_high_r'] or means['T2']['error_structure']<means['T1']['error_structure']
-  csv_write(out/'per_image.csv',per);csv_write(out/'per_scene.csv',scenes);write_json(out/'summary.json',{'stage':'V4','judgment':'pass' if all(checks.values()) else 'fail','checks':checks,'means':means,'output_diffs':diffs,'sealed_test_used':False,'v5_authorized':False})
+  csv_write(out/'per_image.csv',per);csv_write(out/'per_scene.csv',scenes);csv_write(out/'intervention.csv',intervention);write_json(out/'summary.json',{'stage':'V4','judgment':'pass' if all(checks.values()) else 'fail','checks':checks,'means':means,'output_diffs':diffs,'sealed_test_used':False,'v5_authorized':False})
   print(json.dumps({'checks':checks,'means':means,'output_diffs':diffs},indent=2),flush=True)
  except BaseException:
   write_json(out/'failure.json',{'traceback':traceback.format_exc(),'sealed_test_used':False});raise

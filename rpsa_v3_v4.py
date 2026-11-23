@@ -36,7 +36,7 @@ class V4Adapter(nn.Module):
   if self.mode=='dense': ib=ir=torch.arange(64,device=x.device).view(1,1,1,1,64).expand(sim.shape[0],sim.shape[1],self.heads,64,64)
   else: ib=select_sets(bg);ir=select_sets(rain)
   def agg(score,inds):
-   kk=k.unsqueeze(3).expand(-1,-1,-1,-1,64,-1);vv=v.unsqueeze(3).expand_as(kk);ii=inds.unsqueeze(-1).expand(*inds.shape,k.shape[-1]);
+   kk=k.unsqueeze(3).expand(-1,-1,-1,64,64,-1);vv=v.unsqueeze(3).expand_as(kk);ii=inds.unsqueeze(-1).expand(*inds.shape,k.shape[-1]);
    return (torch.softmax(torch.gather(score,-1,inds),-1).unsqueeze(-1)*torch.gather(vv,4,ii)).sum(-2)
   ob=agg(bg,ib);orr=agg(rain,ir)
   if self.ablation=='no_bg':ob=torch.zeros_like(ob)

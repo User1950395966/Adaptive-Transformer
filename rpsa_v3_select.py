@@ -99,7 +99,9 @@ def main():
         rows.append(rec)
         # Selection indices are audit records; keep them on CPU so 180 images
         # cannot accumulate feature-sized CUDA allocations.
-        per_scene_maps.setdefault(row['scene_id'],[]).append({name: ind.cpu() for name, ind in sels.items()})
+        # Token ids are in [0, 63]; uint8 keeps the complete set audit while
+        # avoiding multi-gigabyte int64 retention across 180 images.
+        per_scene_maps.setdefault(row['scene_id'],[]).append({name: ind.cpu().to(torch.uint8) for name, ind in sels.items()})
         if (ii+1)%30==0: print(f'V3 {ii+1}/180',flush=True)
       handle.remove()
       # cross-rain set overlap for predicted branches, scene-level paired values.

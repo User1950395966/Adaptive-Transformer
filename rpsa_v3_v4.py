@@ -49,7 +49,8 @@ def metric_batch(out,y):
 def train_condition(name,ck,th,tau,train,seed=SEED):
  model=V4Model(ck,th,tau,name,seed).cuda().train();
  for p in model.base.parameters():p.requires_grad=False
- for p in model.adapter.parameters():p.requires_grad=True
+ for module in (model.adapter.rain,model.adapter.structure,model.adapter.delta):
+  for p in module.parameters():p.requires_grad=True
  # base attention remains frozen, all new predictor/adapter parameters train.
  initial=state_hash(model.adapter);opt=torch.optim.AdamW([p for p in model.adapter.parameters() if p.requires_grad],lr=1e-3,weight_decay=1e-4);rng=random.Random(seed);logs=[]
  for step in range(1,501):
@@ -62,8 +63,8 @@ def eval_condition(name,model,dev,metric=None,oracle=False):
  model.eval(); rows=[]; scene={}; panel=dev
  with torch.inference_mode():
   for i,row in enumerate(panel):
-   x=image(row,'input').cuda();xp,_=pad_input(x);y=image(row,'gt').cuda();yp,_=pad_input(y);out=model(xp)[...,:y.shape[-2],:y.shape[-1]].clamp(0,1);a=out[0].permute(1,2,0).cpu().numpy();b=y[0].permute(1,2,0).cpu().numpy();m=evaluate(a,b,'project_rgb_float');
-   if metric is not None:lp=float(metric(out,y).item())
+   x=image(row,'input').cuda();xp,_=pad_input(x);y=image(row,'gt').cuda();orig_h,orig_w=y.shape[-2:];yp,_=pad_input(y);out=model(xp)[...,:orig_h,:orig_w].clamp(0,1);target=y[...,:orig_h,:orig_w];a=out[0].permute(1,2,0).cpu().numpy();b=target[0].permute(1,2,0).cpu().numpy();m=evaluate(a,b,'project_rgb_float');
+   if metric is not None:lp=float(metric(out,target).item())
    else:lp=float('nan')
    rows.append({'sample_id':row['sample_id'],'scene_id':row['scene_id'],'lpips':lp,**m})
  scenes=group(rows);return rows,scenes
@@ -82,7 +83,10 @@ def main():
   for name in conditions:
    m,meta=train_condition(name,ck,th,tau,train,SEED);models[name]=m;train_meta[name]=meta;torch.save({'state':m.state_dict(),'meta':meta},out/(name+'.pth'))
   # step0 identity from independently constructed zero-init rpsa before updates, plus final dev metrics.
-  zero=V4Model(ck,th,tau,'rpsa',SEED).cuda().eval();x=image(dev[0],'input').cuda();xp,_=pad_input(x);base=build_model(seed=None).cuda().eval();load_checkpoint(base,ck);with torch.inference_mode():z=zero(xp);b=base(xp);step0=float((z-b).abs().max())
+  zero=V4Model(ck,th,tau,'rpsa',SEED).cuda().eval();x=image(dev[0],'input').cuda();xp,_=pad_input(x);base=build_model(seed=None).cuda().eval();load_checkpoint(base,ck)
+  with torch.inference_mode():
+   z=zero(xp);b=base(xp)
+  step0=float((z-b).abs().max())
   per=[];scenes={}
   for name,m in [('T0',base),('T1',models['dense']),('T2',models['rpsa']),('T3',models['shuffle']),('T4',models['no_bg']),('T5',models['no_rain'])]:
    rr,ss=eval_condition(name,m,dev,metric);per.extend({'condition':name,**r} for r in rr);scenes[name]=ss

@@ -1,3 +1,5 @@
+
+# INVALIDATED implementation: retained for provenance only. Use rpsa_v3_components.py and rpsa_v3_intervene.py.
 """Corrected V4 evaluation using locked LPIPS and direct output/region interventions."""
 import argparse,csv,json,traceback
 from pathlib import Path
@@ -51,4 +53,5 @@ def main():
   print(json.dumps({'checks':checks,'means':means,'output_diffs':diffs},indent=2),flush=True)
  except BaseException:
   write_json(out/'failure.json',{'traceback':traceback.format_exc(),'sealed_test_used':False});raise
-if __name__=='__main__':main()
+if __name__=='__main__':
+ raise SystemExit('INVALIDATED: use rpsa_v3_components.py and rpsa_v3_intervene.py')

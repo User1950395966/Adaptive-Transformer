@@ -1,3 +1,5 @@
+
+# INVALIDATED implementation: retained for provenance only. Use rpsa_v3_components.py and rpsa_v3_intervene.py.
 """RPSA v3 V4 frozen-backbone branch intervention."""
 import argparse,csv,json,random,traceback
 from pathlib import Path
@@ -111,4 +113,5 @@ def main():
   write_json(out/'summary.json',summary);print(json.dumps(summary,indent=2),flush=True)
  except BaseException:
   write_json(out/'failure.json',{'traceback':traceback.format_exc(),'sealed_test_used':False});raise
-if __name__=='__main__':main()
+if __name__=='__main__':
+ raise SystemExit('INVALIDATED: use rpsa_v3_components.py and rpsa_v3_intervene.py')

@@ -1,6 +1,11 @@
-stage,method,source,gt_allowed,primary_question,stop_if_failed
-V1,r_hat/u_hat,rain+frozen feature,dev scoring only,逐图雨残差fidelity,true
-V2,s_hat,rain+frozen decoder_level2,train loss/dev scoring,跨雨稳定结构,true
-V3,S_bg/S_rain,prior maps and frozen qkv,dev oracle scoring only,key选择动作性,true
-V4,T0-T6,frozen backbone plus 500 update components,dev scoring,分支干预,false
-V5,T0/T1/T2,two seeds and fixed short training,dev scoring,短程质量收益,true
+stage,condition,source,new_parameters,training_updates,GT_use
+V0,frozen baseline + saved predictor,input/frozen feature,198,0,dev scoring after prediction
+V1,saved r_hat u_hat,input/frozen feature,198,0,dev scoring
+V2,s_hat,input Sobel/frozen feature,98,500,train loss/dev scoring
+V3,pred/sim/random/shuffle/oracle,frozen features and learned priors,0,0,oracle/post-hoc dev only
+V4,T1,matched local adapter,28332,500,train losses/dev scoring
+V4,T2,matched local adapter,28332,500,train losses/dev scoring
+V4,T3,matched local adapter,28332,500,train losses/dev scoring
+V4,T4,matched local adapter,28332,500,train losses/dev scoring
+V4,T5,matched local adapter,28332,500,train losses/dev scoring
+V4,T6,final T2 Oracle substitution,28332,0,dev-only oracle

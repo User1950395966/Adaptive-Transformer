@@ -93,5 +93,56 @@
   },
   "v4_T3": "train with independent deterministic block-shuffle priors; constant is matched endpoint intervention",
   "v4_T6": "endpoint dev-only Oracle intervention of T2; no Oracle training on dev",
-  "sealed_test_images_read": 0
+  "sealed_test_images_read": 0,
+  "v4_implementation": {
+    "official_run": "V4_valid/",
+    "invalid_runs": [
+      "V4_invalid_lpips_output_proxy/",
+      "V4_corrected/",
+      "V4_invalid_batch/",
+      "V4_invalid_gather/"
+    ],
+    "train_entrypoint": "rpsa_v3_components.py",
+    "endpoint_entrypoint": "rpsa_v3_intervene.py",
+    "arms": [
+      "T1 dense",
+      "T2 dual sparse",
+      "T3 block shuffle",
+      "T4 no bg during training",
+      "T5 no rain during training"
+    ],
+    "train_updates": 500,
+    "seed": 20261119,
+    "patch": 128,
+    "effective_batch": 8,
+    "lr": 0.0001,
+    "optimizer": "AdamW betas .9 .999 weight decay 1e-4",
+    "gradient_clip": 0.01,
+    "cosine_T_max": 3000,
+    "loss_weights": {
+      "clean": 1.0,
+      "rain": 0.5,
+      "unc": 0.1,
+      "cycle": 0.2,
+      "edge": 0.05,
+      "lpips": 0.02
+    },
+    "rain_target": "area(I-Y) RGB signed",
+    "uncertainty_target": "normalized clipped u_star",
+    "initial_predictors": "saved RPSA v2 P1 rain/unc heads plus V2 s head",
+    "auxiliary_heads": "linear RGB residual, sigmoid scalar uncertainty",
+    "branch_off_interventions": "same final T2 weights; full raw output MAE and corresponding regional MSE",
+    "restoration_metrics": "locked metrics.evaluate project_rgb_float and LPIPS normalize=True; region MSE in float64",
+    "Oracle": "final T2 checkpoint dev-only prior substitution after deployable outputs; not trained on dev",
+    "no_capacity_change": "all T1-T5 have 28332 new parameters",
+    "regions": {
+      "high_r": "top20 r_star",
+      "low_r": "bottom20 r_star",
+      "structure": "top20 s_star",
+      "external": "complement of union high_r and structure",
+      "direction": "T2 regional MSE lower than T1 in high_r or structure; branch-off MSE rises in corresponding high_r/structure region"
+    },
+    "measurable_intervention_threshold": 1e-08,
+    "T2_T1_output_MAE_threshold": 1e-05
+  }
 }

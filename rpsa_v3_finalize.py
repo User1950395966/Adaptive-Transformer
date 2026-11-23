@@ -63,7 +63,7 @@ def main():
         z=v4['bootstrap'][cond]
         lines.append('| '+cond+' | '+' | '.join(fnum(z[k]['mean']) for k in ['lpips','psnr','ssim','mse'])+' |')
     lines+=['','V4门槛逐项：','']+[f'- `{k}`：{v}。' for k,v in v4['checks'].items()]
-    lines+=['','直接输出干预（同T2权重、完整连续RGB输出MAE）：','']
+    lines+=['','直接输出MAE（相对T2；T0/T1/T3/T4/T5为独立训练对照，T2_*与T6_oracle为同一T2权重干预）：','']
     for k,z in v4['output_mae_bootstrap'].items():lines.append(f'- {k}：{fnum(z["mean"])}，scene 95% CI [{fnum(z["lo95"])}, {fnum(z["hi95"])}]。')
     lines+=['','区域配对差（MSE）：','']
     for k,z in v4['region_contrasts'].items():lines.append(f'- {k}：{fnum(z["mean"])}，95% CI [{fnum(z["lo95"])}, {fnum(z["hi95"])}]。')

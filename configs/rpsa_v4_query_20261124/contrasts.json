@@ -1,0 +1,24 @@
+{
+  "bootstrap_seed": 20261124,
+  "resamples": 10000,
+  "unit": "30 clean scenes; six rain versions pooled within scene",
+  "seed_pooling": "average seeds within same scene first, resample 30 scenes",
+  "primary_query": "C11-CM1 RH_SH contribution",
+  "cycle": {
+    "C10": 0.5,
+    "C00": -0.5,
+    "C11": 0.5,
+    "C01": -0.5
+  },
+  "interaction": {
+    "C11": 1,
+    "C10": -1,
+    "C01": -1,
+    "C00": 1
+  },
+  "sparse": "C11-CD1",
+  "interpretation": "exploratory pointwise intervals; no confirmatory significance or equivalence claim",
+  "regional_mse": "within scene sum SSE/(3*sum N), then unweighted valid-scene mean",
+  "contribution": "per image SSE/(3*H*W), average six versions then scenes",
+  "NA": "empty region conditional MSE is NA, contribution zero; constant correlation NA"
+}

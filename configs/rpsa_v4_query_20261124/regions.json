@@ -1,0 +1,76 @@
+{
+  "status": "frozen",
+  "high": "> threshold",
+  "ties": "low",
+  "native_target": "r=clip(mean(abs(I-Y))/tau_r), s=clip(Sobel_per_channel(Y)/tau_s)",
+  "feature": "area(reflect_pad(native target)) at actual r2 half grid; include area(zero_pad(valid))==1 only",
+  "quantile": "numpy quantile q=.8 method=linear, all train pixels pooled; six versions weighted per pair",
+  "thresholds": {
+    "t_R": 0.1818181723356247,
+    "t_S": 0.41544124484062195,
+    "t_Rf": 0.21969696879386902,
+    "t_Sf": 0.42463231086730957
+  },
+  "train_pairs": 1620,
+  "train_scenes": 270,
+  "tau_r": 0.12941177189350128,
+  "tau_s": 0.17777778208255768,
+  "coverage": {
+    "native": {
+      "count": 250129620,
+      "r_ties": 2198952,
+      "s_ties": 111048,
+      "quadrants": {
+        "RH_SH": {
+          "count": 9903137,
+          "fraction": 0.03959202032929966
+        },
+        "RH_SL": {
+          "count": 39938441,
+          "fraction": 0.1596709777914347
+        },
+        "RL_SH": {
+          "count": 40098625,
+          "fraction": 0.1603113817547878
+        },
+        "RL_SL": {
+          "count": 160189417,
+          "fraction": 0.6404256201244779
+        }
+      },
+      "r_pool_sha256": "46cce7452f1bd92c21569b07529982cf3c752e5aac1f14bd9ac50b34906de3dc",
+      "s_pool_sha256": "f7fc18a39698c3615a0a7ca920c45d5e6e6377db2a570a4e78164444fa3e638a"
+    },
+    "feature": {
+      "count": 62208000,
+      "r_ties": 62026,
+      "s_ties": 1218,
+      "quadrants": {
+        "RH_SH": {
+          "count": 2475603,
+          "fraction": 0.03979557291666667
+        },
+        "RH_SL": {
+          "count": 9930735,
+          "fraction": 0.15963758680555556
+        },
+        "RL_SH": {
+          "count": 9965409,
+          "fraction": 0.16019497492283952
+        },
+        "RL_SL": {
+          "count": 39836253,
+          "fraction": 0.6403718653549383
+        }
+      },
+      "r_pool_sha256": "e338890578153d4013f098c1e75addc9586ace601ae2327ef0a8948ad8907001",
+      "s_pool_sha256": "5c023913cbcb8980a9223466d08a15bfa2aebd99b61dd6d98e87956850b5c552"
+    }
+  },
+  "rgb_mean_native_valid": [
+    0.022107195326863047,
+    0.022258674420425024,
+    0.022593711105512174
+  ],
+  "rgb_mean_valid_count": 62208000
+}

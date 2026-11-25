@@ -1,0 +1,126 @@
+{
+  "status": "locked_before_new_evaluation",
+  "old_reference_commit": "242b1963b777f0dc310b0ca14d5d98d0deffe78d",
+  "checklist_sha256": "16e280a130323c06181f589b599e05f37bde2c8b6ad61ffd3865df63094f071c",
+  "allowed_stages": [
+    "A0",
+    "A1",
+    "A2",
+    "A3",
+    "B0",
+    "B1",
+    "B2"
+  ],
+  "updates_max": 6000,
+  "seeds": [
+    20261124,
+    20261125
+  ],
+  "conditions": [
+    "C00",
+    "C10",
+    "C01",
+    "C11",
+    "CM1",
+    "CD1"
+  ],
+  "updates_each": 500,
+  "batch": 8,
+  "patch": 128,
+  "optimizer": {
+    "type": "AdamW",
+    "lr": 0.0001,
+    "weight_decay": 0.0001,
+    "betas": [
+      0.9,
+      0.999
+    ]
+  },
+  "clip": 0.01,
+  "scheduler": {
+    "type": "CosineAnnealingLR",
+    "T_max": 3000,
+    "eta_min": 0
+  },
+  "loss_weights": {
+    "clean": 1,
+    "rain": 0.5,
+    "unc": 0.1,
+    "cycle": 0.2,
+    "edge": 0.05,
+    "lpips": 0.02
+  },
+  "query_head": {
+    "in": 98,
+    "hidden": 16,
+    "out": 3,
+    "bias_both": true,
+    "last_zero": true,
+    "parameters": 1635,
+    "gate": "1+0.5*tanh(z)",
+    "input": "stopgrad(normalized attention x,r_hat,s_hat)",
+    "rng": "CPU fork seed+1000003"
+  },
+  "frozen": "entire AST-v2 incl QKV",
+  "layer": "decoder_level2.0.attn",
+  "window": 8,
+  "K": 24,
+  "heads": 4,
+  "seed_interpretation": "independent new-module/data repeats, same pretrained backbone",
+  "metric_tolerances": {
+    "lpips": 1e-07,
+    "psnr": 1e-05,
+    "ssim": 1e-07,
+    "mse": 1e-09,
+    "gate_identity_max_abs": 1e-06
+  },
+  "quality": {
+    "lpips_vs_T0_relative_max": -0.005,
+    "lpips_vs_CD1_relative_max": -0.0025,
+    "psnr_delta_min": -0.05,
+    "ssim_delta_min": -0.0005,
+    "mse_relative_max": 0.01
+  },
+  "precision": "FP32",
+  "TF32": false,
+  "test_access": false,
+  "after_B2": "stop and return audit",
+  "prohibited": [
+    "old V5",
+    "long training",
+    "efficiency",
+    "sealed test",
+    "additional hyperparameter search"
+  ],
+  "software": {
+    "stage": "v4_protocol",
+    "code_commit": "242b1963b777f0dc310b0ca14d5d98d0deffe78d",
+    "source_sha256": {
+      "rpsa_v3_final_keys.py": "b5d3eac1d058307efaef3b843e2f1e9b0da5373c555af0a43781066f8a12410b",
+      "rpsa_v3_finalize.py": "588438806a63b2888c4f1408b3c8072cfe44b1e701f20f30f38f8063c3a624fa",
+      "rpsa_v3_gradient_audit.py": "aae5ae1f25ea6bdd8ec0d980554205cbe075e8852eed480816f81623065e5711",
+      "rpsa_v3_common.py": "4fab5f148254f39ceb95296052a8dc1043466832e1e65800a265897be3b5c678",
+      "rpsa_v3_components.py": "9545e7bfe6af82542094d739b51a6beec9704a3354674072b5cc70608eb8bcca",
+      "rpsa_v3_adapter.py": "b86a9cca01bf3642ab255b4913a573e72a14f58dc093d9a140de43dafe09c5ad",
+      "rpsa_v3_intervene.py": "e84af5d4c41909c170d52cbd0ab40ff0ae7269d0548d29d5ee15d1b0dfda8ef6",
+      "rpsa_v3_keys.py": "4f0322d6d27d2cac750650592c27494b7d76e258a1f24e9337c925a2976455b1",
+      "rpsa_v3_run.py": "44b173dad3304436e67bfe18fed8f319182473f3aa2de98d4289082765a3df02",
+      "rpsa_v3_select.py": "44e4d2fab417641dea6aaf77349a649d72ff517cfe329359e3cd3b1981fec1bf",
+      "rpsa_v3_v4.py": "18d6217d9ce104ef5d1af68a0d05c3fbb9a1807b36dc92bf15dd0eb3a51921f2",
+      "rpsa_v3_v4_audit.py": "dacf10d4ed77677fbbfcadd5e12901678d804679150d7cfcd3b4f8228f8b7b6c"
+    },
+    "checkpoint_sha256": "46b4ef422a2729af2ecb53fc8770afceff6894702fd457a894562712b7c5e72a",
+    "manifest_sha256": "c966ffbbc273e23253527268c67d85115bedd2f03423935a64131ea60fa51214",
+    "seed": 20261124,
+    "device": "NVIDIA GeForce RTX 4080 SUPER",
+    "torch": "2.3.0+cu121",
+    "precision": "FP32",
+    "matmul_tf32": false,
+    "cudnn_tf32": false,
+    "sealed_test_used": false,
+    "sealed_test_images_read": 0,
+    "warnings": [
+      "Known Torch 2.3/cuDNN execution-plan fallback warning is filtered; no precision fallback."
+    ]
+  }
+}

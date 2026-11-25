@@ -1,0 +1,13 @@
+seed,order,condition,updates,cycle_cut,query,dense
+20261124,1,C10,500,True,False,False
+20261124,2,C00,500,False,False,False
+20261124,3,CM1,500,True,True,False
+20261124,4,CD1,500,True,True,True
+20261124,5,C11,500,True,True,False
+20261124,6,C01,500,False,True,False
+20261125,1,C00,500,False,False,False
+20261125,2,CM1,500,True,True,False
+20261125,3,CD1,500,True,True,True
+20261125,4,C10,500,True,False,False
+20261125,5,C11,500,True,True,False
+20261125,6,C01,500,False,True,False

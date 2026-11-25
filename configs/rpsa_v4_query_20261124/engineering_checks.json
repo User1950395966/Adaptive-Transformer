@@ -1,0 +1,37 @@
+{
+  "checks": {
+    "valid_321_481": true,
+    "partition_321_481": true,
+    "valid_481_321": true,
+    "partition_481_321": true,
+    "valid_128_128": true,
+    "partition_128_128": true,
+    "valid_320_480": true,
+    "partition_320_480": true,
+    "query_parameters_1635": true,
+    "initial_gate_exact_1": true,
+    "step0_patch8": true,
+    "cycle_forward_identical": true,
+    "cut_delta_query_direct_zero": true,
+    "cut_r_head_nonzero": true,
+    "query_grad_after_delta_nonzero": true,
+    "backbone_no_grad": true,
+    "strict_old_output_bitwise": true,
+    "delta_split": true,
+    "gate_ones_old_max_abs": true,
+    "gate_zero_baseline": true,
+    "fixed_reads_checked": true,
+    "all_pass": true
+  },
+  "details": {
+    "cycle_on": 0.13466596603393555,
+    "cycle_cut": 0.13466596603393555,
+    "delta_split_max_abs": 1.1175870895385742e-07,
+    "gate_ones_max_abs": 5.364418029785156e-07,
+    "all_off_max_abs": 0.0,
+    "old_output_raw_sha256": "1e6a4e672d6f15b7c95b3aa19a87f82c937b442bc64c2cf033649c60a6b7efa2",
+    "same_weight_base_sha256": "60d5094b71faa9885a7047886743cb95f3968684c36424820090286187b05795"
+  },
+  "optimizer_updates": 0,
+  "sealed_test_used": false
+}

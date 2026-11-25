@@ -39,3 +39,40 @@ class QueryContracts(unittest.TestCase):
         z=torch.tensor([0.,1.,4.]);g=1+.5*z.tanh()
         self.assertGreater(abs(float(g.mean()-(1+.5*z.mean().tanh()))),.01)
 if __name__=='__main__':unittest.main()
+
+class WholeWriteContracts(unittest.TestCase):
+    def test_real_write_controls_keep_reads_and_auxiliary_head(self):
+        from torch import nn
+        from rpsa_v3_adapter import SpatialAdapter
+        from rpsa_v4_model import QueryAdapter
+        class Base(nn.Module):
+            def __init__(self):
+                super().__init__();self.qkv=nn.Conv2d(96,288,1,bias=False);self.qkv_dwconv=nn.Conv2d(288,288,3,padding=1,groups=288,bias=False)
+            def forward(self,x):return x*.2
+        torch.manual_seed(33)
+        old=SpatialAdapter(Base(),{},.1)
+        with torch.no_grad():old.delta.weight.normal_(0,.002)
+        q=QueryAdapter(Base(),{},.1);q.load_state_dict(old.state_dict(),strict=True);q.enable_query('C11',12,False);q.eval()
+        x=torch.rand(1,96,16,24);ph=torch.rand(1,1,16,24);context={'phi':(ph,ph),'edge':ph}
+        old.current=context;q.current=context
+        with torch.no_grad():
+            ref=old(x);initial=q(x)
+            self.assertLess(float((ref-initial).abs().max()),1e-6)
+            q.query.last.weight.normal_(0,.2);normal=q(x);aux=dict(q.outputs)
+            q.reuse_reads=True
+            for mode in ['ones','mean','shift_g','shift_prior_inputs','rms','no_bg','no_rain','no_x','all_off']:
+                q.write_mode=mode;yy=q(x)
+                for k in ['bg_indices','rain_indices','bg','rain','r_hat','s_hat','r2','u2']:
+                    self.assertTrue(torch.equal(aux[k],q.outputs[k]),k+' '+mode)
+                if mode=='all_off':self.assertTrue(torch.equal(yy,x*.2))
+                if mode=='ones':self.assertLess(float((yy-ref).abs().max()),1e-6)
+                if mode=='rms':
+                    for j,d in enumerate(q.outputs['pieces']):
+                        got=(q.outputs['g'][:,j:j+1]*d).square().mean()
+                        want=(aux['g'][:,j:j+1]*d).square().mean()
+                        self.assertTrue(torch.allclose(got,want,rtol=1e-5,atol=1e-10))
+            q.write_mode='gt_off_bg_RH_SH';q.gt_masks={'RH_SH':torch.zeros(1,1,16,24,dtype=torch.bool)}
+            q.gt_masks['RH_SH'][...,:8,:8]=True;q(x)
+            self.assertTrue((q.outputs['g'][:,0:1][q.gt_masks['RH_SH']]==0).all())
+            q.train()
+            with self.assertRaises(ValueError):q(x)

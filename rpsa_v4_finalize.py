@@ -214,6 +214,16 @@ def report(summary,ci,quality):
     for q in ['whole']+QUADS:
         z=a1[q];text.append(f"| {q} | {z['r2_mae']['mean']:.8f} | {z['paired']['zero']['mean']:+.8f} | {z['paired']['R0_raw']['mean']:+.8f} | {z['paired']['R0_raw']['worse_images']}/180; {z['paired']['R0_raw']['worse_scenes']}/30 |")
     worst=max(QUADS,key=lambda q:a1[q]['r2_mae']['mean']);text.append(f"\n以r2绝对MAE排序，最差象限是 **{worst}**。分区解释需补充：r2在两个高雨象限的平均MAE优于恒零参照，而低雨区明显更差；四象限都仍差于R0。因而不能把总体较差改写为每一区都比零差，也不能抹去高雨区的有限预测信息。负值比例、逐通道均值/标准差、Pearson/Spearman、幅度top20命中、NA原因及六雨版本均保存在逐图表。所有主残差均是raw有符号输出；clamp推导参照单独列名。Rself与主输出误差的代数关系不作为独立收益。")
+    text+=['\n| B终点seed | 条件 | r2全图MAE | r2−zero MAE区间 | r2−R0 MAE区间 | RGB幅度top20命中 |','|---|---|---:|---:|---:|---:|']
+    residual_ci=read(RUN/'final/residual_paired_intervals.csv')
+    for seed in SEEDS:
+      for condition in CONDITIONS:
+        rr=read(RUN/'B2'/str(seed)/condition/'residual_per_scene.csv')
+        rr=[z for z in rr if z['model']=='r2' and z['quadrant']=='whole' and z['channel']=='RGB']
+        mean=float(np.mean([z['mae'] for z in rr]));hit=[z['magnitude_hit20'] for z in rr if z.get('magnitude_hit20') is not None]
+        diffs=[next(z for z in residual_ci if int(z['seed'])==seed and z['condition']==condition and z['quadrant']=='whole' and z['reference']==ref and z['metric']=='mae') for ref in ['zero','R0_raw']]
+        text.append('| '+str(seed)+' | '+condition+f' | {mean:.8f} | '+fmt(diffs[0])+' | '+fmt(diffs[1])+' | '+(f'{np.mean(hit):.6f}' if hit else 'NA')+' |')
+    text.append('\nB终点的完整四象限/逐通道残差指标另见每条件residual_per_image/per_scene与final/residual_paired_intervals.csv。辅助头与主输出仍是不同对象，r2或Rself的数值不单独计作最终复原收益。')
     text+=['\n## 2. 四象限像素、误差贡献和整图恒等',
            '\n阈值只使用1620训练对全部有效像素精确P80，linear插值，高组严格大于阈值、ties归低。原图/特征网格分别冻结，原图Sobel先计算再padding。原生半网格仅D(valid)==1单元参与主残差。',
            '\n| 象限 | dev像素比例 | T0 MSE贡献 | T2 MSE贡献 | T2−T0贡献 | T2−T1贡献 |','|---|---:|---:|---:|---:|---:|']
@@ -234,9 +244,9 @@ def report(summary,ci,quality):
         '\n同seed内共同模块初值与500个minibatch逐像素hash全部匹配；两seed是共享预训练骨干的新增模块/数据顺序重复。C00/C10冻结并排除Query head；其余4条件启用1635参数Query head。注册、可训练和实际非零梯度元素分开记录：C00/C10为29967/28332/28233，其余条件为29967/29967/29868；旧u_hat输出行99个参数元素无直接梯度。cycle cut只detach D(Yhat)，保留r2梯度及共享prior/clip耦合。',
         '\n差值负数对MSE/贡献/LPIPS有利。区间是10000次paired-scene bootstrap点态95%区间；两seed分开报告，跨seed先在同scene平均再重采样30scene。',
         '\n| 预声明比较/指标 | seed20261124 | seed20261125 | 同scene跨seed均值 |','|---|---:|---:|---:|']
-    definitions=[('cycle_main','whole','mse'),('cycle_main','RH_SH','contribution'),
+    definitions=[('cycle_main','whole','mse'),('cycle_main','whole','lpips'),('cycle_main','RH_SH','contribution'),
         ('query_primary_C11_minus_CM1','RH_SH','contribution'),('query_primary_C11_minus_CM1','RH_SH','mse'),('query_primary_C11_minus_CM1','whole','lpips'),
-        ('interaction','whole','mse'),('interaction','RH_SH','contribution'),('sparse_C11_minus_CD1','RH_SH','contribution'),('sparse_C11_minus_CD1','whole','lpips')]
+        ('interaction','whole','mse'),('interaction','RH_SH','contribution'),('sparse_C11_minus_CD1','RH_SH','contribution'),('sparse_C11_minus_CD1','whole','mse'),('sparse_C11_minus_CD1','whole','lpips')]
     for contrast,region,metric in definitions:
         vals=[fmt(find(contrast,seed,region,metric)) for seed in [*SEEDS,'within_scene_seed_mean']]
         text.append('| '+contrast+' / '+region+' '+metric+' | '+' | '.join(vals)+' |')
@@ -254,7 +264,7 @@ def report(summary,ci,quality):
     text+=['\n| C11 normal−同权重控制 / RH_SH贡献 | seed20261124 | seed20261125 |','|---|---:|---:|']
     for mode in ['ones','mean','shift_g','shift_prior_inputs','rms','no_bg','no_rain','no_x']:
         text.append('| '+mode+' | '+' | '.join(fmt(find('C11_normal_minus_'+mode,seed,'RH_SH','contribution')) for seed in SEEDS)+' |')
-    text.append('\n同权重C11正常门相对均值/RMS控制的RH_SH贡献差区间均跨0，空间门平移在两seed点估计反向；这些控制未给出稳定空间增量，也不构成统计等效证明。Query输入先验平移有可测的小幅影响，但不能替代C11对CM1的主要质量比较。稀疏相对dense的像素误差两seed均改善，LPIPS增量却反向，故不保留稳定的联合稀疏优势主张。')
+    text.append('\n同权重C11正常门相对均值/RMS控制的RH_SH贡献差区间均跨0，空间门平移在两seed点估计反向；这些控制未给出稳定空间增量，也不构成统计等效证明。Query输入先验平移有可测的小幅影响，但不能替代C11对CM1的主要质量比较。稀疏相对dense的整图MSE两seed均改善，LPIPS增量却反向，故不保留稳定的联合稀疏优势主张。')
     text.append('\n均值、RMS和平移均固定本层Key及聚合值。RMS门不裁回训练范围，零能量分支单独标记；它匹配每分支写入能量。跨训练条件的r/s与Key可以漂移，其与C11的key召回/精度另表报告，不能声称训练比较完全只改变写门。dense64包含所有C11 key，故召回1、精度24/64；原始keys表的CD1 overlap字段对应精度，最终key表显式区分。')
     text+=['\n| seed | 终点 | LPIPS | PSNR | SSIM | MSE |','|---|---|---:|---:|---:|---:|']
     for seed in SEEDS:

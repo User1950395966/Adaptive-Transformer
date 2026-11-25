@@ -174,7 +174,7 @@ def archive():
             z={'path':str(p.relative_to(RUN)),'bytes':p.stat().st_size}
             # All artifacts are indexed; include content hashes for reproducible raw evidence too.
             z['sha256']=sha256(p);index.append(z)
-    write_json(RUN/'evidence_index.json',{'code_commit':githead,'sources':sources,'baseline_original_sources_unchanged':True,
+    write_json(RUN/'evidence_index.json',{'run_root':str(RUN),'code_commit':githead,'sources':sources,'baseline_original_sources_unchanged':True,
         'files':index,'checklist_sha256':sha256(RUN/'scope.md'),'protocol_sha256':sha256(RUN/'protocol.json'),
         'regions_sha256':sha256(RUN/'regions.json'),'invalidated_runs':[],'superseded_procedures':['A3 initial global-control execution order; strict replay in A3_full_metrics and quadrant agreement audit preserve its numerical conclusions'],'data_access':access})
     write_json(RUN/'completion_receipt.json',{'status':'complete_return_for_audit','code_commit':githead,

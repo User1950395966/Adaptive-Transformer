@@ -195,7 +195,53 @@ def a3():
     state('A3 固定Key的Query写入干预完成','- 旧T2终点14条件×180完整dev图，包含8种GT象限局部分支关闭；normal/all_off/no_bg/no_rain/no_x/only_x与局部干预均记录四象限传播。\n- 每次干预逐元素检查该层输入相同，并复用未修改的Key/prior/O_bg/O_rain；所有检查通过，全新增写入关闭恢复T0。GT干预显式标记、仅用于诊断。\n- A0–A3均零优化器更新，依授权继续B0–B2固定矩阵，不按A阶段结果选条件。')
 
 
+
+def a3_metrics():
+    """Complete locked whole-image metrics and raw caches for the same A3 instruments."""
+    import concurrent.futures,multiprocessing
+    from metrics import evaluate
+    out=RUN/'A3_full_metrics';out.mkdir(exist_ok=False);(out/'raw_outputs').mkdir()
+    _,_,_,dev=load_rows();thresholds=json.loads((RUN/'regions.json').read_text())['thresholds']
+    model=load_old('T2');metric=lpips.LPIPS(net='alex',version='0.1').cuda().eval().requires_grad_(False)
+    old={(z['sample_id'],z['condition']):z for z in csv.DictReader((RUN/'A3/whole_per_image.csv').open())}
+    names=['normal','all_off','no_bg','no_rain','no_x','only_x']+['gt_off_'+b+'_'+q for q in QUADS for b in ['bg','rain']]
+    rows=[];tasks=[]
+    def collect():
+        task,fields,ref=tasks.pop(0);fields.update(task.result())
+        assert abs(fields['mse']-float(ref['mse']))<1e-12
+        assert abs(fields['lpips']-float(ref['lpips']))<1e-7
+        assert abs(fields['raw_mae_to_normal_padded']-float(ref['raw_mae_to_normal']))<1e-8
+        fields['first_A3_metrics_reproduced']=True;rows.append(fields)
+    with concurrent.futures.ProcessPoolExecutor(max_workers=6,mp_context=multiprocessing.get_context('spawn')) as pool:
+      with torch.inference_mode():
+       for i,row in enumerate(dev):
+        sid=row['sample_id'].replace('/','_');x=image(row,'input').cuda();xp,_=pad_input(x)
+        model.adapter.reuse_reads=False;model.adapter.write_mode='normal';normal=model(xp)
+        y=image(row,'gt').cuda();h,w=y.shape[-2:];gt=gt_maps(x,y,model.adapter.outputs['r2'].shape[-2:],thresholds)
+        model.adapter.gt_masks=gt['feature'];target=y[0].permute(1,2,0).cpu().numpy()
+        for mode in names:
+            if mode=='normal':raw=normal
+            else:model.adapter.reuse_reads=True;model.adapter.write_mode=mode;raw=model(xp)
+            np.savez_compressed(out/'raw_outputs'/(mode+'_'+sid+'.npz'),raw=raw[0].cpu().numpy())
+            clamped=raw[...,:h,:w].clamp(0,1);rgb=clamped[0].permute(1,2,0).cpu().numpy()
+            fields={'sample_id':row['sample_id'],'scene_id':row['scene_id'],'condition':mode,'gt_diagnostic':mode.startswith('gt_off_'),
+                'lpips':float(metric(clamped,y,normalize=True)),'raw_mae_to_normal_padded':float((raw-normal).abs().mean()),
+                'raw_mae_to_normal_cropped':float((raw[...,:h,:w]-normal[...,:h,:w]).abs().mean()),
+                'output_sha256':digest(rgb),'raw_output_sha256':digest(raw)}
+            tasks.append((pool.submit(evaluate,rgb,target,'project_rgb_float'),fields,old[(row['sample_id'],mode)]))
+            while len(tasks)>=20:collect()
+        model.adapter.reuse_reads=False;model.adapter.write_mode='normal';model.adapter.gt_masks=None
+        if (i+1)%30==0:print('A3 full metrics',i+1,flush=True)
+      while tasks:collect()
+    csv_union(out/'whole_per_image.csv',rows);csv_union(out/'whole_per_scene.csv',scene_rows(rows,['condition']))
+    write_json(out/'summary.json',{'status':'complete','outputs':2520,'all_first_A3_metrics_reproduced':True,'full_metrics':['mse','psnr','ssim','lpips'],
+        'raw_FP32_cached':True,'optimizer_updates':0,'sealed_test_used':False,
+        'purpose':'SSIM and complete float-cache supplement; same weights/conditions/masks, no new contrast or selection'})
+    shutil.copy2(out/'summary.json',DOC/'A3_full_metrics_summary.json')
+    state('A3 全图指标与浮点缓存补齐','- 对相同14条件×180图补齐原锁定RGB SSIM及完整raw FP32缓存；MSE/LPIPS/原始输出MAE均重现首次A3记录。原A3目录保留，补充证据独立存于A3_full_metrics。\n- 本次为相同条件的零更新完整性复核，没有新增研究条件或训练更新。')
+
+
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('stage',choices=['A1','A2','A3']);args=ap.parse_args();setup(20261124)
-    {'A1':a1,'A2':a2,'A3':a3}[args.stage]()
+    ap=argparse.ArgumentParser();ap.add_argument('stage',choices=['A1','A2','A3','A3_metrics']);args=ap.parse_args();setup(20261124)
+    {'A1':a1,'A2':a2,'A3':a3,'A3_metrics':a3_metrics}[args.stage]()
 if __name__=='__main__':main()

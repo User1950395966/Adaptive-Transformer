@@ -58,8 +58,57 @@ def restore_audit():
     write_json(out/'summary.json',{'status':'pass','checks':rows,'optimizer_updates':0,'sealed_test_used':False})
 
 
+
+def region_cache():
+    """Persist the exact GT instruments and both raw/clamped output-MAE audits."""
+    from rpsa_v3_common import image
+    from common import pad_input
+    out=RUN/'A0/region_cache';out.mkdir(exist_ok=True)
+    _,_,_,dev=load_rows();thresholds=json.loads((RUN/'regions.json').read_text())['thresholds']
+    a2={(z['sample_id'],z['quadrant']):z for z in csv.DictReader((RUN/'A2/quadrants_per_image.csv').open()) if z['condition']=='T0'}
+    a1={(z['sample_id'],z['quadrant']):z for z in csv.DictReader((RUN/'A1/residual_per_image.csv').open()) if z['condition']=='T2' and z['model']=='r2' and z['channel']=='RGB'}
+    index=[];maes=[]
+    conditions=['T0','T1','T2','T3','T4','T5','T6_oracle','T2_shuffle','T2_constant','T2_no_bg','T2_no_rain']
+    with torch.inference_mode():
+      for row in dev:
+        sid=row['sample_id'].replace('/','_');x=image(row,'input').cuda();y=image(row,'gt').cuda();h,w=y.shape[-2:]
+        with np.load(RUN/'A0/cache'/('T2_'+sid+'.npz')) as z:shape=z['r2'].shape[-2:];normal=z['raw'][:,:h,:w]
+        gt=gt_maps(x,y,shape,thresholds);target=y[0].cpu().numpy().astype(np.float64)
+        full={q:z[0,0].cpu().numpy() for q,z in gt['full'].items()}
+        feature={q:z[0,0].cpu().numpy() for q,z in gt['feature'].items()}
+        full_ids=np.zeros((h,w),np.uint8);feature_ids=np.full(shape,255,np.uint8)
+        base=np.load(RUN/'A0/cache'/('T0_'+sid+'.npz'))['raw'][:,:h,:w].clip(0,1).astype(np.float64)
+        for j,q in enumerate(QUADS):
+            assert int(full[q].sum())==int(a2[(row['sample_id'],q)]['valid_count'])
+            assert int(feature[q].sum())==int(a1[(row['sample_id'],q)]['valid_count'])
+            sse=float(((base-target)[:,full[q]]**2).sum())
+            assert abs(sse-float(a2[(row['sample_id'],q)]['sse']))<1e-10
+            full_ids[full[q]]=j;feature_ids[feature[q]]=j
+        np.savez_compressed(out/(sid+'.npz'),full_quadrant_ids=full_ids,feature_quadrant_ids=feature_ids,
+            valid_feature=gt['valid'][0,0].cpu().numpy())
+        index.append({'sample_id':row['sample_id'],'scene_id':row['scene_id'],'input_sha256':row['input']['sha256'],
+            'gt_sha256':row['gt']['sha256'],'full_mask_sha256':digest(full_ids),'feature_mask_sha256':digest(feature_ids),
+            'feature_invalid_id':255,'counts_and_T0_SSE_match_A1_A2':True})
+        masks={'whole':np.ones((h,w),bool),**full}
+        for c in conditions:
+            folder=RUN/'A0/cache' if c in ['T0','T1','T2'] else RUN/'A2/raw_outputs'
+            with np.load(folder/(c+'_'+sid+'.npz')) as z:raw=z['raw'][:,:h,:w]
+            for q,mask in masks.items():
+                n=int(mask.sum())
+                maes.append({'sample_id':row['sample_id'],'scene_id':row['scene_id'],'condition':c,'quadrant':q,
+                    'valid_count':n,'raw_output_mae_to_T2':float(np.abs((raw.astype(np.float64)-normal)[:,mask]).mean()) if n else None,
+                    'clamped_output_mae_to_T2':float(np.abs((raw.clip(0,1).astype(np.float64)-normal.clip(0,1))[:,mask]).mean()) if n else None})
+    csv_union(RUN/'A2/raw_clamped_output_mae_per_image.csv',maes)
+    csv_union(RUN/'A2/raw_clamped_output_mae_per_scene.csv',scene_rows(maes,['condition','quadrant']))
+    write_json(out/'index.json',{'status':'pass','quadrant_ids':dict(enumerate(QUADS)),'feature_invalid_id':255,'images':index,
+        'mask_source':'frozen train thresholds, original manifest GT, unchanged gt_maps; counts and T0 regional SSE cross-checked against A1/A2',
+        'optimizer_updates':0,'sealed_test_used':False})
+    shutil.copy2(out/'index.json',DOC/'mask_hashes.json')
+    print('region cache and raw/clamp MAE audit PASS',flush=True)
+
+
 def archive():
-    assert (RUN/'final/summary.json').exists() and (RUN/'restoration_audit/summary.json').exists()
+    assert (RUN/'final/summary.json').exists() and (RUN/'restoration_audit/summary.json').exists() and (RUN/'A0/region_cache/index.json').exists()
     _,_,train,dev=load_rows()
     githead=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
     sources={p.name:sha256(p) for p in Path('.').glob('rpsa_v4*.py')}
@@ -109,6 +158,6 @@ def archive():
 
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('stage',choices=['restore','archive']);args=ap.parse_args();setup(20261124)
-    {'restore':restore_audit,'archive':archive}[args.stage]()
+    ap=argparse.ArgumentParser();ap.add_argument('stage',choices=['restore','regions','archive']);args=ap.parse_args();setup(20261124)
+    {'restore':restore_audit,'regions':region_cache,'archive':archive}[args.stage]()
 if __name__=='__main__':main()

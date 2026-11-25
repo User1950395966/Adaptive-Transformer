@@ -126,10 +126,40 @@ def build():
         quality.append({'seed':seed,'condition':c,'lpips_relative_T0':lp0,'lpips_relative_CD1':lpd,
             'psnr_delta_T0':pd,'ssim_delta_T0':sd,'mse_relative_T0':md,**checks,'all_quality_points_pass':all(checks.values())})
     csv_union(out/'quality_guardrails.csv',quality)
+    quality_ci=[]
+    ids=np.random.default_rng(20261124).integers(0,30,(10000,30))
+    for seed in SEEDS:
+      for c in CONDITIONS:
+        for metric,ref,threshold,direction in [('lpips','T0',-.005,'upper'),('lpips','CD1',-.0025,'upper'),('mse','T0',.01,'upper'),('psnr','T0',-.05,'lower'),('ssim','T0',-.0005,'lower')]:
+            aa=np.array([wl[(seed,c,'normal',sid)][metric] for sid in scenes])
+            bb=np.array([wref[sid][metric] if ref=='T0' else wl[(seed,ref,'normal',sid)][metric] for sid in scenes])
+            relative=metric in ('lpips','mse')
+            samples=aa[ids].mean(1)/bb[ids].mean(1)-1 if relative else (aa-bb)[ids].mean(1)
+            point=float(aa.mean()/bb.mean()-1) if relative else float((aa-bb).mean())
+            quality_ci.append({'seed':seed,'condition':c,'metric':metric,'reference':ref,'relative':relative,
+                'mean':point,'lo95':float(np.quantile(samples,.025)),'hi95':float(np.quantile(samples,.975)),
+                'threshold':threshold,'allowed_side':direction,'n':30})
+    csv_union(out/'quality_guardrail_intervals.csv',quality_ci)
+    training=[]
+    for seed in SEEDS:
+      for c in CONDITIONS:
+        path=RUN/'B1'/str(seed)/c
+        logs=read(path/'training.csv');audit=read(path/'loss_gradients.csv')
+        st=json.loads((path/'summary.json').read_text())
+        for window,subset in [('first100',logs[:100]),('last100',logs[-100:])]:
+            training.append({'seed':seed,'condition':c,'window':window,**st['parameters_at_final'],
+                'clip_median':float(np.median([z['clip_coefficient'] for z in subset])),
+                'r_head_gradient_squared_fraction_median':float(np.median([z['r_head_gradient']**2/z['gradient_before_clip']**2 for z in subset])),
+                'query_gradient_median':float(np.median([z['query_gradient'] for z in subset]))})
+        for z in audit:
+            if c in ('C10','C11','CM1','CD1') and z['loss']=='cycle':
+                assert z['delta_gradient']==0 and z['query_gradient']==0 and z['r_head_gradient']>0
+    csv_union(out/'training_gradient_summary.csv',training)
     c11quality=all(z['all_quality_points_pass'] for z in quality if z['condition']=='C11')
     def query_rows(contrast):return [z for z in ci if z['seed'] in [str(s) for s in SEEDS] and z['contrast']==contrast and z['region']=='RH_SH' and z['metric']=='contribution']
     spatial=all(z['mean']<0 for z in query_rows('query_primary_C11_minus_CM1'))
     controls=all(all(z['mean']<0 for z in query_rows('C11_normal_minus_'+m)) for m in ['shift_g','rms'])
+    assert len(query_rows('query_primary_C11_minus_CM1'))==2
     candidate=c11quality and spatial and controls
     summary={'status':'complete_return_for_audit','training_updates_total':6000,'conditions':6,'seeds':SEEDS,'normal_full_images':2160,'evaluated_outputs_with_controls':5040,
         'exploratory':True,'independent_scene_n':30,'resamples':10000,'bootstrap_seed':20261124,'seed_pooling':'within scene average then resample scenes',
@@ -198,9 +228,10 @@ def report(summary,ci,quality):
     for mode in ['no_bg','no_rain','no_x','only_x']+['gt_off_'+b+'_'+q for q in QUADS for b in ['bg','rain']]:
         vals=[float(np.mean([z['delta_T2_mse'] for z in a3 if z['condition']==mode and z['quadrant']==q and z['delta_T2_mse'] is not None])) for q in QUADS]
         text.append('| '+mode+' | '+' | '.join(f'{v:+.7g}' for v in vals)+' |')
+    text.append('\n全局关闭bg/rain在两个高雨象限改善RGB误差，在两个低雨象限则损害；关闭x也存在这一取舍。只关闭RH_SH内的分支仍会向其他区域传播，关闭RL_SH内的分支则使四区平均误差均增加。这些结果显示旧权重作用存在位置依赖，不能把所有分支或所有结构位置概括为同一方向。')
     text.append('\nA3揭示的是条件依赖与传播，不能仅凭某个GT关闭获益证明“正确Key写错Query”，也不能由冻结替换不涨分否定训练门。部署Query只读stopgrad(x,r_hat,s_hat)，三个独立门在[.5,1.5]内重标定bg/rain/x；r2/u2仍读取未门控O_rain。终点门方差/直接输出变化单独记录，不作为有效性门槛。')
     text+=['\n## 4. cycle连接、Query、交互与匹配控制',
-        '\n同seed内共同模块初值与500个minibatch逐像素hash全部匹配；两seed是共享预训练骨干的新增模块/数据顺序重复。C00/C10冻结并排除Query head；其余4条件启用1635参数Query head。注册、可训练和实际梯度元素分开记录；旧u_hat输出行无直接梯度。cycle cut只detach D(Yhat)，保留r2梯度及共享prior/clip耦合。',
+        '\n同seed内共同模块初值与500个minibatch逐像素hash全部匹配；两seed是共享预训练骨干的新增模块/数据顺序重复。C00/C10冻结并排除Query head；其余4条件启用1635参数Query head。注册、可训练和实际非零梯度元素分开记录：C00/C10为29967/28332/28233，其余条件为29967/29967/29868；旧u_hat输出行99个参数元素无直接梯度。cycle cut只detach D(Yhat)，保留r2梯度及共享prior/clip耦合。',
         '\n差值负数对MSE/贡献/LPIPS有利。区间是10000次paired-scene bootstrap点态95%区间；两seed分开报告，跨seed先在同scene平均再重采样30scene。',
         '\n| 预声明比较/指标 | seed20261124 | seed20261125 | 同scene跨seed均值 |','|---|---:|---:|---:|']
     definitions=[('cycle_main','whole','mse'),('cycle_main','RH_SH','contribution'),

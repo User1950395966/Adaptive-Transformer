@@ -240,18 +240,38 @@ def report(summary,ci,quality):
     for contrast,region,metric in definitions:
         vals=[fmt(find(contrast,seed,region,metric)) for seed in [*SEEDS,'within_scene_seed_mean']]
         text.append('| '+contrast+' / '+region+' '+metric+' | '+' | '.join(vals)+' |')
+    text+=['\n| C11−CM1 象限 | 贡献 seed20261124 | 贡献 seed20261125 | 条件MSE seed20261124 | 条件MSE seed20261125 |','|---|---:|---:|---:|---:|']
+    for quad in QUADS:
+        text.append('| '+quad+' | '+' | '.join(fmt(find('query_primary_C11_minus_CM1',seed,quad,metric)) for metric in ['contribution','mse'] for seed in SEEDS)+' |')
+    text+=['\n| 修正后C11 | 象限 | 方向交叉项贡献 | 修正能量贡献 | C11−T0贡献 |','|---|---|---:|---:|---:|']
+    for seed in SEEDS:
+        newq=read(RUN/'B2'/str(seed)/'C11/quadrants_per_scene.csv')
+        for quad in QUADS:
+            values=[z for z in newq if z['write_mode']=='normal' and z['quadrant']==quad]
+            text.append('| '+str(seed)+' | '+quad+' | '+' | '.join(f"{np.mean([z[k] for z in values]):+.8g}" for k in ['cross_contribution','energy_contribution','delta_T0_contribution'])+' |')
+    text.append('\n本批cycle切断在两seed的整图MSE和RH_SH贡献上均改善，区间均在0以下；它同时牺牲了相对cycle连接条件的一部分LPIPS收益，并未单独保证联合门槛。C11相对CM1的主要RH_SH贡献差在两seed都为正、scene区间均高于0，本候选的空间写入没有超过匹配均值门。RH_SH的因子交互在两seed方向相反，不能假设两项修复可直接相加。')
+    text.append('\n方向分解显示seed20261125的两个高雨区交叉项仍为正，当前有界门未纠正该seed的修正方向；seed20261124高雨区交叉项虽为负，修正能量仍超过抵消量。不能由门控非恒定就宣称恢复需求已解决。')
     text+=['\n| C11 normal−同权重控制 / RH_SH贡献 | seed20261124 | seed20261125 |','|---|---:|---:|']
     for mode in ['ones','mean','shift_g','shift_prior_inputs','rms','no_bg','no_rain','no_x']:
         text.append('| '+mode+' | '+' | '.join(fmt(find('C11_normal_minus_'+mode,seed,'RH_SH','contribution')) for seed in SEEDS)+' |')
+    text.append('\n同权重C11正常门相对均值/RMS控制的RH_SH贡献差区间均跨0，空间门平移在两seed点估计反向；这些控制未给出稳定空间增量，也不构成统计等效证明。Query输入先验平移有可测的小幅影响，但不能替代C11对CM1的主要质量比较。稀疏相对dense的像素误差两seed均改善，LPIPS增量却反向，故不保留稳定的联合稀疏优势主张。')
     text.append('\n均值、RMS和平移均固定本层Key及聚合值。RMS门不裁回训练范围，零能量分支单独标记；它匹配每分支写入能量。跨训练条件的r/s与Key可以漂移，其与C11的key召回/精度另表报告，不能声称训练比较完全只改变写门。dense64包含所有C11 key，故召回1、精度24/64；原始keys表的CD1 overlap字段对应精度，最终key表显式区分。')
+    text+=['\n| seed | 终点 | LPIPS | PSNR | SSIM | MSE |','|---|---|---:|---:|---:|---:|']
+    for seed in SEEDS:
+        for condition in CONDITIONS:
+            point=json.loads((RUN/'B2'/str(seed)/condition/'summary.json').read_text())['whole']['normal']
+            text.append('| '+str(seed)+' | '+condition+' | '+' | '.join(f"{point[m]['mean']:.9g}" for m in ['lpips','psnr','ssim','mse'])+' |')
     text+=['\n## 5. 联合质量候选及独立验证',
        '\n| seed | 条件 | LPIPS相对T0 | LPIPS相对CD1 | PSNR−T0 | SSIM−T0 | MSE相对T0 | 全护栏点估计通过 |','|---|---|---:|---:|---:|---:|---:|---|']
     for z in quality:
         text.append(f"| {z['seed']} | {z['condition']} | {z['lpips_relative_T0']:+.4%} | {z['lpips_relative_CD1']:+.4%} | {z['psnr_delta_T0']:+.6f} | {z['ssim_delta_T0']:+.7f} | {z['mse_relative_T0']:+.4%} | {z['all_quality_points_pass']} |")
     text.append(f"\nC11两seed均通过联合质量点估计：**{summary['candidate_quality_points_both_seeds']}**；RH_SH贡献相对CM1两seed同向改善：**{summary['query_vs_CM1_RH_SH_same_direction_both_seeds']}**；相对平移/RMS控制同向改善：**{summary['query_vs_shift_and_RMS_RH_SH_same_direction_both_seeds']}**。组合候选点估计判断：**{summary['candidate_combined_points']}**。两seed均符合联合质量点估计的条件列表为 `{summary['all_joint_quality_candidates']}`；该列表只表示点估计护栏，不代替Query空间增量或独立验证。完整点态区间、方向、四象限代价必须结合读取，不把相近护栏点估计写成统计等效，也不把未显著自动解释为无效。")
+    if not summary['all_joint_quality_candidates']:
+        text.append('\n没有条件在两seed同时满足全部联合质量点估计门槛。C11在seed20261124的质量点估计通过，但seed20261125违反PSNR/MSE护栏且LPIPS未优于匹配dense；不能只选第一个seed。C00两seed均重现旧V4的总体取舍：LPIPS改善同时像素误差上升，新seed结果无需逐数相等。')
+    text.append('\n本轮优先支持cycle到主输出的连接修复；Query空间机制尚未带来相对均值门的收益。Key仍有信息、Query也影响输出，聚合表示与修正方向可作为后续审计问题；本批不自行加入独立value或新loss。')
     text.append('\n本批结束交回审计，不追加value、loss、K、window、门范围或训练步数。即使某项有益，也仍缺最终独立验证与所选外部方法对照；两seed不能完整估计训练随机性，dev探索不能替代sealed独立验证。内部dense优势不等于胜过外部方法。')
     text+=['\n## 6. 可复算证据与回归',f'\n运行根目录：`{RUN}`；小型协议/summary：`{DOC}`。A1/A2/A3/B1/B2独立目录，raw FP32/r2缓存、全部训练状态、100/500步损失梯度及逐图/scene记录保留。详见evidence_index.json。',
-       '\n37项unittest通过；新增回归覆盖有效域/四象限/贡献恒等、gate1/0、Query控制不改Key/先验/辅助头、RMS能量、cycle cut及GT诊断仅eval。FP32、TF32关闭，AlexNet LPIPS v0.1使用[0,1]+normalize=True；RGB指标沿用原metrics.evaluate。',
+       '\n37项unittest通过；A3初版全局控制执行顺序已保留登记，并由A3_full_metrics严格重放：所有输入-only控制先于GT读取，原MSE/LPIPS/MAE和10080条象限SSE均重现。掩码源图/hash、target负值比例、raw/clamp输出MAE补充见A0/region_cache与A2补表。Query初始化也补强为CPU专属生成器：12组初值hash未变，旧训练CUDA随机流初末完全相同；训练源码版本和修正来源独立归档。新增回归覆盖有效域/四象限/贡献恒等、gate1/0、Query控制不改Key/先验/辅助头、RMS能量、cycle cut及GT诊断仅eval。FP32、TF32关闭，AlexNet LPIPS v0.1使用[0,1]+normalize=True；RGB指标沿用原metrics.evaluate。',
        '\n本批采用[experimental-design技能](/root/.codex/skills/experimental-design/SKILL.md)的配对/因子设计流程。流程来源：Kassis, T., Agarwal, V., He, Y., Patel, D., & Brueckner, A. M. (2026). *Scientific Agent Skills: A Library of Procedural Knowledge for Research Agents*. [arXiv:2609.00065](https://arxiv.org/abs/2609.00065)。本次直接核对作者条目，当前为v2，2026-09-02修订；该文不提供RPSA性能证据。']
     payload='\n'.join(text)+'\n'
     (RUN/'RPSA_v4_report.md').write_text(payload)

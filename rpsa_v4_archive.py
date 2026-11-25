@@ -67,6 +67,8 @@ def region_cache():
     _,_,_,dev=load_rows();thresholds=json.loads((RUN/'regions.json').read_text())['thresholds']
     a2={(z['sample_id'],z['quadrant']):z for z in csv.DictReader((RUN/'A2/quadrants_per_image.csv').open()) if z['condition']=='T0'}
     a1={(z['sample_id'],z['quadrant']):z for z in csv.DictReader((RUN/'A1/residual_per_image.csv').open()) if z['condition']=='T2' and z['model']=='r2' and z['channel']=='RGB'}
+    a3={(z['sample_id'],z['condition'],z['quadrant']):z for z in csv.DictReader((RUN/'A3/write_interventions.csv').open())}
+    a3max=0.;a3checks=0
     index=[];maes=[];target_stats=[]
     conditions=['T0','T1','T2','T3','T4','T5','T6_oracle','T2_shuffle','T2_constant','T2_no_bg','T2_no_rain']
     with torch.inference_mode():
@@ -99,7 +101,14 @@ def region_cache():
                     'quadrant':q,'channel':channel,'valid_count':n,'target_negative_fraction':float((z<0).mean()) if n else None,
                     'target_mean':float(z.mean()) if n else None,'target_std':float(z.std()) if n else None})
         masks={'whole':np.ones((h,w),bool),**full}
+        for mode in ['normal','all_off','no_bg','no_rain','no_x','only_x']+['gt_off_'+b+'_'+q for q in QUADS for b in ['bg','rain']]:
+            with np.load(RUN/'A3_full_metrics/raw_outputs'/(mode+'_'+sid+'.npz')) as z:pred=z['raw'][:,:h,:w].clip(0,1).astype(np.float64)
+            for q,mask in full.items():
+                delta=abs(float(((pred-target)[:,mask]**2).sum())-float(a3[(row['sample_id'],mode,q)]['sse']))
+                assert delta<1e-10
+                a3max=max(a3max,delta);a3checks+=1
         for c in conditions:
+
             folder=RUN/'A0/cache' if c in ['T0','T1','T2'] else RUN/'A2/raw_outputs'
             with np.load(folder/(c+'_'+sid+'.npz')) as z:raw=z['raw'][:,:h,:w]
             for q,mask in masks.items():
@@ -121,6 +130,11 @@ def region_cache():
         'mask_source':'frozen train thresholds, original manifest GT, unchanged gt_maps; counts and T0 regional SSE cross-checked against A1/A2',
         'optimizer_updates':0,'sealed_test_used':False})
     shutil.copy2(out/'index.json',DOC/'mask_hashes.json')
+    write_json(RUN/'A3/replayed_quadrant_checks.json',{'status':'pass','region_checks':a3checks,'max_SSE_difference':a3max,
+        'authoritative_input_only_order':'A3_full_metrics','original_numeric_quadrants_reproduced':True,'optimizer_updates':0})
+    write_json(RUN/'A3/PROCEDURAL_REVIEW.json',{'status':'resolved_by_strict_replay','issue':'Initial global non-GT write controls were evaluated after GT had been read; their computational graph did not use GT. Only normal read cache preceded GT.',
+        'resolution':'A3_full_metrics computes all six input-only controls before opening GT, then eight labelled GT instruments. All original MSE/LPIPS/output-MAE and quadrant SSE were reproduced.',
+        'numeric_conclusions_changed':False,'original_evidence_preserved':True,'replay':'A3_full_metrics','quadrant_checks':a3checks})
     print('region cache and raw/clamp MAE audit PASS',flush=True)
 
 
@@ -162,7 +176,7 @@ def archive():
             z['sha256']=sha256(p);index.append(z)
     write_json(RUN/'evidence_index.json',{'code_commit':githead,'sources':sources,'baseline_original_sources_unchanged':True,
         'files':index,'checklist_sha256':sha256(RUN/'scope.md'),'protocol_sha256':sha256(RUN/'protocol.json'),
-        'regions_sha256':sha256(RUN/'regions.json'),'invalidated_runs':[],'data_access':access})
+        'regions_sha256':sha256(RUN/'regions.json'),'invalidated_runs':[],'superseded_procedures':['A3 initial global-control execution order; strict replay in A3_full_metrics and quadrant agreement audit preserve its numerical conclusions'],'data_access':access})
     write_json(RUN/'completion_receipt.json',{'status':'complete_return_for_audit','code_commit':githead,
         'sources':sources,'coverage':counts,'unittest_passed':37,'optimizer_updates_total':6000,
         'sealed_test_used':False,'restoration_audit':'pass','all_original_v3_code_unchanged':True})

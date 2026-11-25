@@ -35,11 +35,19 @@ class QueryContracts(unittest.TestCase):
         p=np.zeros((3,8,8));t=np.random.default_rng(2).normal(size=p.shape)
         rows=residual_rows(p,t,{'whole':np.ones((8,8),bool)},{} )
         self.assertTrue(all(z['pearson'] is None and z['spearman'] is None and z['corr_valid_n']==0 for z in rows))
-    def test_mean_gate_is_mean_after_tanh(self):
-        z=torch.tensor([0.,1.,4.]);g=1+.5*z.tanh()
-        self.assertGreater(abs(float(g.mean()-(1+.5*z.mean().tanh()))),.01)
-if __name__=='__main__':unittest.main()
-
+    def test_mean_gate_uses_actual_post_tanh_spatial_mean(self):
+        from torch import nn
+        from rpsa_v4_model import QueryAdapter
+        class Base(nn.Module):
+            def __init__(self):
+                super().__init__();self.qkv=nn.Conv2d(96,288,1,bias=False);self.qkv_dwconv=nn.Identity()
+            def forward(self,x):return x*.2
+        torch.manual_seed(7);m=QueryAdapter(Base(),{},.1);m.enable_query('CM1',19,False);m.eval()
+        with torch.no_grad():m.query.last.weight.normal_(0,.4)
+        x=torch.rand(1,96,16,16);r=torch.rand(1,1,16,16);m.current={'phi':(r,r),'edge':r}
+        m(x);g=m.outputs['g'];raw=m.outputs['raw_g']
+        self.assertGreater(float(raw.var((-2,-1)).sum()),0)
+        self.assertTrue(torch.equal(g,raw.mean((-2,-1),keepdim=True).expand_as(g)))
 class WholeWriteContracts(unittest.TestCase):
     def test_real_write_controls_keep_reads_and_auxiliary_head(self):
         from torch import nn
@@ -76,3 +84,5 @@ class WholeWriteContracts(unittest.TestCase):
             self.assertTrue((q.outputs['g'][:,0:1][q.gt_masks['RH_SH']]==0).all())
             q.train()
             with self.assertRaises(ValueError):q(x)
+
+if __name__=='__main__':unittest.main()

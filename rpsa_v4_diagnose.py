@@ -217,11 +217,16 @@ def a3_metrics():
        for i,row in enumerate(dev):
         sid=row['sample_id'].replace('/','_');x=image(row,'input').cuda();xp,_=pad_input(x)
         model.adapter.reuse_reads=False;model.adapter.write_mode='normal';normal=model(xp)
+        outputs={'normal':normal}
+        for mode in names[1:6]:
+            model.adapter.reuse_reads=True;model.adapter.write_mode=mode;outputs[mode]=model(xp)
+        # All six input-only controls are complete before GT is opened.
         y=image(row,'gt').cuda();h,w=y.shape[-2:];gt=gt_maps(x,y,model.adapter.outputs['r2'].shape[-2:],thresholds)
         model.adapter.gt_masks=gt['feature'];target=y[0].permute(1,2,0).cpu().numpy()
+        for mode in names[6:]:
+            model.adapter.reuse_reads=True;model.adapter.write_mode=mode;outputs[mode]=model(xp)
         for mode in names:
-            if mode=='normal':raw=normal
-            else:model.adapter.reuse_reads=True;model.adapter.write_mode=mode;raw=model(xp)
+            raw=outputs[mode]
             np.savez_compressed(out/'raw_outputs'/(mode+'_'+sid+'.npz'),raw=raw[0].cpu().numpy())
             clamped=raw[...,:h,:w].clamp(0,1);rgb=clamped[0].permute(1,2,0).cpu().numpy()
             fields={'sample_id':row['sample_id'],'scene_id':row['scene_id'],'condition':mode,'gt_diagnostic':mode.startswith('gt_off_'),
@@ -235,7 +240,7 @@ def a3_metrics():
       while tasks:collect()
     csv_union(out/'whole_per_image.csv',rows);csv_union(out/'whole_per_scene.csv',scene_rows(rows,['condition']))
     write_json(out/'summary.json',{'status':'complete','outputs':2520,'all_first_A3_metrics_reproduced':True,'full_metrics':['mse','psnr','ssim','lpips'],
-        'raw_FP32_cached':True,'optimizer_updates':0,'sealed_test_used':False,
+        'raw_FP32_cached':True,'all_input_only_controls_completed_before_GT_read':True,'optimizer_updates':0,'sealed_test_used':False,
         'purpose':'SSIM and complete float-cache supplement; same weights/conditions/masks, no new contrast or selection'})
     shutil.copy2(out/'summary.json',DOC/'A3_full_metrics_summary.json')
     state('A3 全图指标与浮点缓存补齐','- 对相同14条件×180图补齐原锁定RGB SSIM及完整raw FP32缓存；MSE/LPIPS/原始输出MAE均重现首次A3记录。原A3目录保留，补充证据独立存于A3_full_metrics。\n- 本次为相同条件的零更新完整性复核，没有新增研究条件或训练更新。')

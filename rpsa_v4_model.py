@@ -27,7 +27,7 @@ class QueryAdapter(SpatialAdapter):
     def enable_query(self,condition,seed,legacy):
         # Do not consume the common-module or training RNG stream.
         with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(seed+1000003)
+            torch.random.default_generator.manual_seed(seed+1000003)
             self.query=QueryHead()
         self.condition=condition;self.legacy=legacy
         self.write_mode='normal';self.gt_masks=None;self.read_cache=None;self.reuse_reads=False

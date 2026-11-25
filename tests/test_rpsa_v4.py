@@ -60,7 +60,12 @@ class WholeWriteContracts(unittest.TestCase):
         torch.manual_seed(33)
         old=SpatialAdapter(Base(),{},.1)
         with torch.no_grad():old.delta.weight.normal_(0,.002)
-        q=QueryAdapter(Base(),{},.1);q.load_state_dict(old.state_dict(),strict=True);q.enable_query('C11',12,False);q.eval()
+        q=QueryAdapter(Base(),{},.1);q.load_state_dict(old.state_dict(),strict=True)
+        cuda_before=torch.cuda.get_rng_state_all() if torch.cuda.is_available() else []
+        cpu_before=torch.get_rng_state()
+        q.enable_query('C11',12,False);q.eval()
+        self.assertTrue(torch.equal(cpu_before,torch.get_rng_state()))
+        self.assertTrue(all(torch.equal(a,b) for a,b in zip(cuda_before,torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [])))
         x=torch.rand(1,96,16,24);ph=torch.rand(1,1,16,24);context={'phi':(ph,ph),'edge':ph}
         old.current=context;q.current=context
         with torch.no_grad():

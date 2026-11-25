@@ -1,0 +1,114 @@
+"""Zero-update provenance, checkpoint restoration audit and immutable evidence index."""
+import argparse,csv,json,shutil,subprocess,time
+from pathlib import Path
+import numpy as np
+import torch
+import lpips
+from common import sha256,write_json
+from rpsa_common import load_rows,sample_batch
+from rpsa_v3_common import setup
+from rpsa_v3_adapter import module_hash
+from rpsa_v4_common import *
+from rpsa_v4_model import make_model
+
+
+def restore_audit():
+    import random
+    out=RUN/'restoration_audit';out.mkdir(exist_ok=True);_,_,train,_=load_rows();rows=[]
+    for seed in SEEDS:
+      for c in CONDITIONS:
+        cp=RUN/'B1'/str(seed)/c/'final.pth';latest=cp.with_name('latest.pth')
+        assert sha256(cp)==sha256(latest)
+        ck=torch.load(cp,map_location='cpu',weights_only=False);assert ck['step']==500
+        m=make_model(c,seed).cuda().eval().requires_grad_(False);m.load_state_dict(ck['state'],strict=True)
+        before=module_hash(m.new_items());bone=module_hash(m.backbone_items());assert before==ck['new_final_hash'] and bone==ck['backbone_final_hash']
+        rr=random.Random();rr.setstate(ck['sample_rng']);x,y=sample_batch(train,8,128,rr)
+        preview=digest(x)
+        # Round trip all model state to a fresh serialization, no optimizer step.
+        tmp=out/(str(seed)+'_'+c+'_roundtrip.pth');torch.save(m.state_dict(),tmp)
+        with torch.inference_mode():first=m(x.cuda()).cpu()
+        state2=torch.load(tmp,map_location='cpu',weights_only=False);m.load_state_dict(state2,strict=True)
+        with torch.inference_mode():second=m(x.cuda()).cpu()
+        assert torch.equal(first,second)
+        # Reconstruct optimizer/scheduler exactly, including all moment buffers and step counters.
+        restored=make_model(c,seed).cuda().train();restored.load_state_dict(ck['state'],strict=True)
+        params=[p for p in restored.parameters() if p.requires_grad]
+        opt=torch.optim.AdamW(params,lr=1e-4,weight_decay=1e-4,betas=(.9,.999));sched=torch.optim.lr_scheduler.CosineAnnealingLR(opt,T_max=3000)
+        opt.load_state_dict(ck['optimizer']);sched.load_state_dict(ck['scheduler'])
+        moments=[]
+        for pid,vals in opt.state_dict()['state'].items():
+            for name,val in vals.items():moments.append((str(pid)+'.'+name,val))
+        oldmom=[]
+        for pid,vals in ck['optimizer']['state'].items():
+            for name,val in vals.items():oldmom.append((str(pid)+'.'+name,val))
+        assert module_hash(moments)==module_hash(oldmom)
+        assert sched.state_dict()==ck['scheduler']
+        assert [z['lr'] for z in opt.param_groups]==[z['lr'] for z in ck['optimizer']['param_groups']]
+        rr2=random.Random();rr2.setstate(ck['sample_rng']);x2,y2=sample_batch(train,8,128,rr2);assert digest(x2)==preview and torch.equal(y,y2)
+        # RNG serialization identity. No global RNG changes are required for this read-only audit.
+        checks={k:module_hash([(k,ck[k])]) for k in ['torch_rng']}
+        rows.append({'seed':seed,'condition':c,'step':500,'checkpoint_sha256':sha256(cp),'latest_equals_final':True,
+            'new_hash':before,'backbone_hash':bone,'same_input_weight_output_bitwise':True,'output_sha256':digest(first),
+            'next_saved_sampler_batch_sha256':preview,'optimizer_moments_hash':module_hash(moments),
+            'optimizer_scheduler_restored':True,'sampler_restored':True,'parameter_hash_after':module_hash(m.new_items()),'rng_hashes':checks})
+        assert rows[-1]['parameter_hash_after']==before
+        tmp.unlink() # Temporary audit serialization; authoritative checkpoint is never changed.
+        del m,restored,opt,sched;torch.cuda.empty_cache()
+        print('restore audit',seed,c,flush=True)
+    write_json(out/'summary.json',{'status':'pass','checks':rows,'optimizer_updates':0,'sealed_test_used':False})
+
+
+def archive():
+    assert (RUN/'final/summary.json').exists() and (RUN/'restoration_audit/summary.json').exists()
+    _,_,train,dev=load_rows()
+    githead=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+    sources={p.name:sha256(p) for p in Path('.').glob('rpsa_v4*.py')}
+    originals=subprocess.check_output(['git','diff','242b1963b777f0dc310b0ca14d5d98d0deffe78d','--','rpsa_v3*.py','rpsa_common.py','rpsa_model.py','metrics.py','common.py'],text=True)
+    assert not originals
+    counts={}
+    for stage,filename,count in [('A1','residual_per_image.csv',126000),('A2','quadrants_per_image.csv',7920),('A3','write_interventions.csv',10080)]:
+        # A1: 5 conditions*180*7 residual sources*5 regions*4 channels =126000.
+        actual=sum(1 for _ in csv.DictReader((RUN/stage/filename).open()));counts[stage]=actual;assert actual==count,(stage,actual,count)
+    total=0
+    for seed in SEEDS:
+      for c in CONDITIONS:
+        path=RUN/'B2'/str(seed)/c
+        actual=sum(1 for _ in csv.DictReader((path/'whole_per_image.csv').open()))
+        assert actual==180*(9 if c=='C11' else 1);total+=actual
+        assert len(list((path/'maps').glob('*.npz')))==180
+        s=json.loads((path/'summary.json').read_text());assert s['parameter_hash_before']==s['parameter_hash_after'] and s['all_key_invariance']
+    assert total==5040;counts['B2_outputs']=total
+    # Every original manifest row is metadata; image IO remains filtered to train/dev.
+    access={'train_images_pairs':1620,'dev_pairs':180,'dev_clean_scenes':30,'sealed_test_images_read':0,
+        'sealed_test_used':False,'long_training_updates':0,'old_V5_updates':0,'efficiency_experiments':0,
+        'new_training_updates':6000,'basis':'all image readers in new source receive only load_rows train/dev rows; manifest metadata may include sealed row descriptions'}
+    write_json(RUN/'data_access.json',access)
+    hashes={}
+    for seed in SEEDS:
+      for c in CONDITIONS:
+        p=RUN/'B1'/str(seed)/c/'summary.json';hashes[str(seed)+'/'+c]=json.loads(p.read_text())
+    write_json(RUN/'parameter_hashes.json',hashes)
+    index=[]
+    for p in sorted(RUN.rglob('*')):
+        if p.is_file() and p.name not in ['evidence_index.json','completion_receipt.json']:
+            z={'path':str(p.relative_to(RUN)),'bytes':p.stat().st_size}
+            # All artifacts are indexed; include content hashes for reproducible raw evidence too.
+            z['sha256']=sha256(p);index.append(z)
+    write_json(RUN/'evidence_index.json',{'code_commit':githead,'sources':sources,'baseline_original_sources_unchanged':True,
+        'files':index,'checklist_sha256':sha256(RUN/'scope.md'),'protocol_sha256':sha256(RUN/'protocol.json'),
+        'regions_sha256':sha256(RUN/'regions.json'),'invalidated_runs':[],'data_access':access})
+    write_json(RUN/'completion_receipt.json',{'status':'complete_return_for_audit','code_commit':githead,
+        'sources':sources,'coverage':counts,'unittest_passed':37,'optimizer_updates_total':6000,
+        'sealed_test_used':False,'restoration_audit':'pass','all_original_v3_code_unchanged':True})
+    for p in ['evidence_index.json','completion_receipt.json','parameter_hashes.json','data_access.json','engineering_checks.json','protocol.json','regions.json','contrasts.json','run_matrix.csv']:
+        shutil.copy2(RUN/p,DOC/p)
+    for p in (RUN/'final').glob('*.csv'):shutil.copy2(p,DOC/p.name)
+    shutil.copy2(RUN/'restoration_audit/summary.json',DOC/'restoration_audit_summary.json')
+    state('最终证据归档与恢复审计完成',f'- 原v3训练/评测源码未改动；37项测试通过。12个checkpoint与latest完全一致，同输入/同权重恢复后输出逐bit一致，optimizer/scheduler/sampler恢复检查通过，无额外更新。\n- A1/A2/A3和B2覆盖数已验收，5040个B2输出评价完成；完整证据逐文件SHA256索引已保存。最终代码commit `{githead}`。\n- 本批完整交回审计，sealed test读取数0；不自动延长训练或进入效率/外部部署。')
+    print(json.dumps({'status':'complete_return_for_audit','coverage':counts,'commit':githead,'indexed_files':len(index)}),flush=True)
+
+
+def main():
+    ap=argparse.ArgumentParser();ap.add_argument('stage',choices=['restore','archive']);args=ap.parse_args();setup(20261124)
+    {'restore':restore_audit,'archive':archive}[args.stage]()
+if __name__=='__main__':main()

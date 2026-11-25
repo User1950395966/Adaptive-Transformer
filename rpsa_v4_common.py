@@ -1,5 +1,6 @@
 """Frozen quadrants, valid domains and paired-scene summaries for RPSA v4."""
 import csv, hashlib, json, subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 import numpy as np
 import torch
@@ -17,7 +18,7 @@ SEEDS=[20261124,20261125]
 
 
 def state(title,body):
-    with STATE.open('a') as f:f.write('\n\n## 2026-11-25｜RPSA v4 '+title+'\n\n'+body+'\n')
+    with STATE.open('a') as f:f.write('\n\n## '+datetime.now(timezone.utc).strftime('%Y-%m-%d')+'｜RPSA v4 '+title+'\n\n'+body+'\n')
 
 
 def digest(t):

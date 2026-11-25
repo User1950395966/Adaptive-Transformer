@@ -67,7 +67,7 @@ def region_cache():
     _,_,_,dev=load_rows();thresholds=json.loads((RUN/'regions.json').read_text())['thresholds']
     a2={(z['sample_id'],z['quadrant']):z for z in csv.DictReader((RUN/'A2/quadrants_per_image.csv').open()) if z['condition']=='T0'}
     a1={(z['sample_id'],z['quadrant']):z for z in csv.DictReader((RUN/'A1/residual_per_image.csv').open()) if z['condition']=='T2' and z['model']=='r2' and z['channel']=='RGB'}
-    index=[];maes=[]
+    index=[];maes=[];target_stats=[]
     conditions=['T0','T1','T2','T3','T4','T5','T6_oracle','T2_shuffle','T2_constant','T2_no_bg','T2_no_rain']
     with torch.inference_mode():
       for row in dev:
@@ -85,10 +85,19 @@ def region_cache():
             assert abs(sse-float(a2[(row['sample_id'],q)]['sse']))<1e-10
             full_ids[full[q]]=j;feature_ids[feature[q]]=j
         np.savez_compressed(out/(sid+'.npz'),full_quadrant_ids=full_ids,feature_quadrant_ids=feature_ids,
-            valid_feature=gt['valid'][0,0].cpu().numpy())
+            valid_feature=gt['valid'][0,0].cpu().numpy(),rgb_target=gt['rgb'][0].cpu().numpy())
         index.append({'sample_id':row['sample_id'],'scene_id':row['scene_id'],'input_sha256':row['input']['sha256'],
             'gt_sha256':row['gt']['sha256'],'full_mask_sha256':digest(full_ids),'feature_mask_sha256':digest(feature_ids),
             'feature_invalid_id':255,'counts_and_T0_SSE_match_A1_A2':True})
+        fmasks={'whole':gt['valid'][0,0].cpu().numpy(),**feature}
+        rgb_target=gt['rgb'][0].cpu().numpy().astype(np.float64)
+        for q,mask in fmasks.items():
+            n=int(mask.sum());values=rgb_target[:,mask]
+            for channel in ['RGB','R','G','B']:
+                z=values if channel=='RGB' else values[['R','G','B'].index(channel)]
+                target_stats.append({'sample_id':row['sample_id'],'scene_id':row['scene_id'],'grid':'native_half',
+                    'quadrant':q,'channel':channel,'valid_count':n,'target_negative_fraction':float((z<0).mean()) if n else None,
+                    'target_mean':float(z.mean()) if n else None,'target_std':float(z.std()) if n else None})
         masks={'whole':np.ones((h,w),bool),**full}
         for c in conditions:
             folder=RUN/'A0/cache' if c in ['T0','T1','T2'] else RUN/'A2/raw_outputs'
@@ -99,7 +108,15 @@ def region_cache():
                     'valid_count':n,'raw_output_mae_to_T2':float(np.abs((raw.astype(np.float64)-normal)[:,mask]).mean()) if n else None,
                     'clamped_output_mae_to_T2':float(np.abs((raw.clip(0,1).astype(np.float64)-normal.clip(0,1))[:,mask]).mean()) if n else None})
     csv_union(RUN/'A2/raw_clamped_output_mae_per_image.csv',maes)
-    csv_union(RUN/'A2/raw_clamped_output_mae_per_scene.csv',scene_rows(maes,['condition','quadrant']))
+    grouped={}
+    for z in maes:grouped.setdefault((z['scene_id'],z['condition'],z['quadrant']),[]).append(z)
+    scenes=[]
+    for key,vals in grouped.items():
+        n=sum(z['valid_count'] for z in vals)
+        scenes.append({**dict(zip(['scene_id','condition','quadrant'],key)),'valid_count':n,
+            **{m:sum(z[m]*z['valid_count'] for z in vals if z[m] is not None)/n if n else None for m in ['raw_output_mae_to_T2','clamped_output_mae_to_T2']}})
+    csv_union(RUN/'A2/raw_clamped_output_mae_per_scene.csv',scenes)
+    csv_union(RUN/'A0/target_residual_stats.csv',target_stats)
     write_json(out/'index.json',{'status':'pass','quadrant_ids':dict(enumerate(QUADS)),'feature_invalid_id':255,'images':index,
         'mask_source':'frozen train thresholds, original manifest GT, unchanged gt_maps; counts and T0 regional SSE cross-checked against A1/A2',
         'optimizer_updates':0,'sealed_test_used':False})
@@ -149,10 +166,13 @@ def archive():
     write_json(RUN/'completion_receipt.json',{'status':'complete_return_for_audit','code_commit':githead,
         'sources':sources,'coverage':counts,'unittest_passed':37,'optimizer_updates_total':6000,
         'sealed_test_used':False,'restoration_audit':'pass','all_original_v3_code_unchanged':True})
-    for p in ['evidence_index.json','completion_receipt.json','parameter_hashes.json','data_access.json','engineering_checks.json','protocol.json','regions.json','contrasts.json','run_matrix.csv']:
+    for p in ['evidence_index.json','completion_receipt.json','parameter_hashes.json','data_access.json','execution_provenance.json','engineering_checks.json','protocol.json','regions.json','contrasts.json','run_matrix.csv']:
         shutil.copy2(RUN/p,DOC/p)
     for p in (RUN/'final').glob('*.csv'):shutil.copy2(p,DOC/p.name)
     shutil.copy2(RUN/'restoration_audit/summary.json',DOC/'restoration_audit_summary.json')
+    shutil.copy2(RUN/'A0/summary.json',DOC/'A0_summary.json')
+    shutil.copy2(RUN/'A0/target_residual_stats.csv',DOC/'target_residual_stats.csv')
+    shutil.copy2(RUN/'A2/raw_clamped_output_mae_per_scene.csv',DOC/'A2_raw_clamped_output_mae_per_scene.csv')
     state('最终证据归档与恢复审计完成',f'- 原v3训练/评测源码未改动；37项测试通过。12个checkpoint与latest完全一致，同输入/同权重恢复后输出逐bit一致，optimizer/scheduler/sampler恢复检查通过，无额外更新。\n- A1/A2/A3和B2覆盖数已验收，5040个B2输出评价完成；完整证据逐文件SHA256索引已保存。最终代码commit `{githead}`。\n- 本批完整交回审计，sealed test读取数0；不自动延长训练或进入效率/外部部署。')
     print(json.dumps({'status':'complete_return_for_audit','coverage':counts,'commit':githead,'indexed_files':len(index)}),flush=True)
 

@@ -213,7 +213,7 @@ def report(summary,ci,quality):
        '\n| 区域 | r2 MAE | r2−zero MAE | r2−R0 MAE | 相对R0更差图/scene |','|---|---:|---:|---:|---:|']
     for q in ['whole']+QUADS:
         z=a1[q];text.append(f"| {q} | {z['r2_mae']['mean']:.8f} | {z['paired']['zero']['mean']:+.8f} | {z['paired']['R0_raw']['mean']:+.8f} | {z['paired']['R0_raw']['worse_images']}/180; {z['paired']['R0_raw']['worse_scenes']}/30 |")
-    worst=max(QUADS,key=lambda q:a1[q]['r2_mae']['mean']);text.append(f"\n以r2绝对MAE排序，最差象限是 **{worst}**。负值比例、逐通道均值/标准差、Pearson/Spearman、幅度top20命中、NA原因及六雨版本均保存在逐图表。所有主残差均是raw有符号输出；clamp推导参照单独列名。Rself与主输出误差的代数关系不作为独立收益。")
+    worst=max(QUADS,key=lambda q:a1[q]['r2_mae']['mean']);text.append(f"\n以r2绝对MAE排序，最差象限是 **{worst}**。分区解释需补充：r2在两个高雨象限的平均MAE优于恒零参照，而低雨区明显更差；四象限都仍差于R0。因而不能把总体较差改写为每一区都比零差，也不能抹去高雨区的有限预测信息。负值比例、逐通道均值/标准差、Pearson/Spearman、幅度top20命中、NA原因及六雨版本均保存在逐图表。所有主残差均是raw有符号输出；clamp推导参照单独列名。Rself与主输出误差的代数关系不作为独立收益。")
     text+=['\n## 2. 四象限像素、误差贡献和整图恒等',
            '\n阈值只使用1620训练对全部有效像素精确P80，linear插值，高组严格大于阈值、ties归低。原图/特征网格分别冻结，原图Sobel先计算再padding。原生半网格仅D(valid)==1单元参与主残差。',
            '\n| 象限 | dev像素比例 | T0 MSE贡献 | T2 MSE贡献 | T2−T0贡献 | T2−T1贡献 |','|---|---:|---:|---:|---:|---:|']
@@ -248,7 +248,7 @@ def report(summary,ci,quality):
        '\n| seed | 条件 | LPIPS相对T0 | LPIPS相对CD1 | PSNR−T0 | SSIM−T0 | MSE相对T0 | 全护栏点估计通过 |','|---|---|---:|---:|---:|---:|---:|---|']
     for z in quality:
         text.append(f"| {z['seed']} | {z['condition']} | {z['lpips_relative_T0']:+.4%} | {z['lpips_relative_CD1']:+.4%} | {z['psnr_delta_T0']:+.6f} | {z['ssim_delta_T0']:+.7f} | {z['mse_relative_T0']:+.4%} | {z['all_quality_points_pass']} |")
-    text.append(f"\nC11两seed均通过联合质量点估计：**{summary['candidate_quality_points_both_seeds']}**；RH_SH贡献相对CM1两seed同向改善：**{summary['query_vs_CM1_RH_SH_same_direction_both_seeds']}**；相对平移/RMS控制同向改善：**{summary['query_vs_shift_and_RMS_RH_SH_same_direction_both_seeds']}**。组合候选点估计判断：**{summary['candidate_combined_points']}**。完整点态区间、方向、四象限代价必须结合读取，不把相近护栏点估计写成统计等效，也不把未显著自动解释为无效。")
+    text.append(f"\nC11两seed均通过联合质量点估计：**{summary['candidate_quality_points_both_seeds']}**；RH_SH贡献相对CM1两seed同向改善：**{summary['query_vs_CM1_RH_SH_same_direction_both_seeds']}**；相对平移/RMS控制同向改善：**{summary['query_vs_shift_and_RMS_RH_SH_same_direction_both_seeds']}**。组合候选点估计判断：**{summary['candidate_combined_points']}**。两seed均符合联合质量点估计的条件列表为 `{summary['all_joint_quality_candidates']}`；该列表只表示点估计护栏，不代替Query空间增量或独立验证。完整点态区间、方向、四象限代价必须结合读取，不把相近护栏点估计写成统计等效，也不把未显著自动解释为无效。")
     text.append('\n本批结束交回审计，不追加value、loss、K、window、门范围或训练步数。即使某项有益，也仍缺最终独立验证与所选外部方法对照；两seed不能完整估计训练随机性，dev探索不能替代sealed独立验证。内部dense优势不等于胜过外部方法。')
     text+=['\n## 6. 可复算证据与回归',f'\n运行根目录：`{RUN}`；小型协议/summary：`{DOC}`。A1/A2/A3/B1/B2独立目录，raw FP32/r2缓存、全部训练状态、100/500步损失梯度及逐图/scene记录保留。详见evidence_index.json。',
        '\n37项unittest通过；新增回归覆盖有效域/四象限/贡献恒等、gate1/0、Query控制不改Key/先验/辅助头、RMS能量、cycle cut及GT诊断仅eval。FP32、TF32关闭，AlexNet LPIPS v0.1使用[0,1]+normalize=True；RGB指标沿用原metrics.evaluate。',

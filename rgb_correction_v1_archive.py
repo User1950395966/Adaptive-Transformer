@@ -63,6 +63,7 @@ def checkpoint_audit(summary):
 def main():
     setup(20261129);review=json.loads((RUN/'independent_review.json').read_text());assert review['status']=='pass'
     summary=json.loads((RUN/'summary.json').read_text());assert summary['status']=='complete_return_for_audit'
+    maps=json.loads((RUN/'map_integrity_audit.json').read_text());assert maps['status']=='pass'
     whole,regions,injuries=tails_and_regions();checkpoints=checkpoint_audit(summary)
     text=(RUN/'tests.log').read_text();match=re.search(r'Ran (\d+) tests',text);assert match and text.rstrip().endswith('OK');passed=int(match[1])
     assert compileall.compile_dir('.',quiet=1);compiled=len(list(Path('.').rglob('*.py')))
@@ -84,6 +85,11 @@ def main():
     for r in regions:
         if r['label'] in ('T0','constant'):continue
         content+=f"| {r['label']} | {r['quadrant']} | {r['mse']:.9g} | {r['delta_contribution']:+.9g} | {r['cross_contribution']:+.9g} | {r['energy_contribution']:.9g} |\n"
+    if summary['selected_base']=='E2-L':
+        content+='\n按预定规则，三个seed均支持选择E2-L为共同局部基座：L对T0满足LPIPS实用改善和全部像素非劣点值/单侧界；L相对同预算P的LPIPS增量及全部像素非劣点值/界也通过。P单独像素训练是否有最终LPIPS收益由Q(P)记录，不把E1像素可学性等同于感知目标达成。当前成功仅建立后续先验增量验证基座。\n'
+    elif summary['selected_base']=='E2-P':
+        content+='\n按预定规则统一选择E2-P；L相对P的条件未全部通过，不能从不同seed混选loss。当前成功仅建立后续先验增量验证基座。\n'
+    content+=f"\n独立从FP32 c+B重建{maps['evaluated_outputs_reconstructed']}个输出，预测/c哈希及{maps['region_SSE_checks']}条区域SSE全部通过；无需重新训练或量化PNG。\n"
     content+='\n逐图/scene受损计数与固定PSNR差排序尾部见 `final/injury_counts.csv`、`final/PSNR_sorted_tail_contact.csv`。排序保留全部180图，不依主观挑选。\n\n'
     content+=f"独立于模型/汇总程序的CSV重算通过，采样表36000条描述逐条重建一致；主表/区间/阶段判断一致。实际{passed}项测试通过，{compiled}份源码编译检查通过。{len(checkpoints)}个正式端点完整状态恢复与disabled槽权重/AdamW矩通过。旧RPSA/v3/v4、原metrics和上游ASTv2未修改。\n\n"
     content+=f"正式更新{summary['formal_optimizer_updates']}，E0独立50更新，合计{summary['total_optimizer_updates']}，无修复/恢复额外更新；最终代码 `{commit}`。\n\n"
@@ -92,7 +98,7 @@ def main():
     # Exact-name compatibility link requested by the execution checklist; canonical report lives in stage/version folder.
     legacy=REV/report.name
     if not legacy.exists():legacy.symlink_to(DOC.parent/report.name)
-    for file in ['summary.json','calibration.json','calibration_windows.csv','cache_metadata.json','independent_review.json','checkpoint_audit.json','data_access.json','environment_actual.json','progress.json']:shutil.copy2(RUN/file,DOC/file)
+    for file in ['summary.json','calibration.json','calibration_windows.csv','cache_metadata.json','independent_review.json','checkpoint_audit.json','map_integrity_audit.json','data_access.json','environment_actual.json','progress.json']:shutil.copy2(RUN/file,DOC/file)
     for stage in ['E0','E1','E2']:
         target=DOC.parent/stage;target.mkdir(exist_ok=True)
         if stage=='E0':

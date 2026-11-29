@@ -81,7 +81,8 @@ def small_sample(cache,train,cal):
         if step==50:break
         opt.step();assert not head.first.weight[:,108:].any()
     csv_write(RUN/'E0/small_sample.csv',logs)
-    torch.save({'head':head.state_dict(),'optimizer':opt.state_dict(),'step':50,'seed':400,'batch_hashes':bh,'rng':rng_state()},RUN/'E0/diagnostic_only.pth')
+    next_batch=[r for r in csv.DictReader((RUN/'sampling/401.csv').open()) if r['step']=='1']
+    torch.save({'head':head.state_dict(),'optimizer':opt.state_dict(),'step':50,'seed':400,'batch_hashes':bh,'rng':rng_state(),'sampler_cursor':0,'next_batch':next_batch},RUN/'E0/diagnostic_only.pth')
     slotstate=opt.state[head.first.weight]
     checks={'small_sample_50_better_than_0':logs[-1]['raw_mse']<logs[0]['raw_mse'],
         'small_sample_all_layers_finite_nonzero':all(v>0 and np.isfinite(v) for k,v in logs[-1].items() if k.endswith('_gradient')),
@@ -92,7 +93,7 @@ def small_sample(cache,train,cal):
     with torch.no_grad():checks['restore_same_output_bitwise']=torch.equal(head(z),clone(z))
     checks['restore_optimizer_identical']=object_hash(opt.state_dict())==object_hash(op.state_dict())
     states=rng_state();restore_rng(saved['rng']);checks['restore_rng_identical']=object_hash(saved['rng'])==object_hash(rng_state());restore_rng(states)
-    checks['restore_next_batch_description']=digest((RUN/'sampling/401.csv').read_bytes())==digest((RUN/'sampling/401.csv').read_bytes())
+    checks['restore_next_batch_description']=saved['next_batch']==[r for r in csv.DictReader((RUN/'sampling/401.csv').open()) if int(r['step'])==saved['sampler_cursor']+1]
     return checks,{'actual_updates':50,'step0':logs[0]['raw_mse'],'step50':logs[-1]['raw_mse'],'optimizer_slot_step':int(slotstate['step'])}
 
 
@@ -113,10 +114,10 @@ def baseline(cache,dev,cal,metric):
 
 
 def execute(cache,train,dev):
-    (RUN/'E0').mkdir(exist_ok=False);metric=metric_model()
-    checks,details=synthetic_checks(metric);write_json(RUN/'E0/precalibration_checks.json',{'checks':checks,'details':details})
+    (RUN/'E0').mkdir(exist_ok=True);metric=metric_model()
+    checks,details=synthetic_checks(metric);write_json(RUN/'E0/precalibration_checks_revalidated.json' if (RUN/'E0/precalibration_checks.json').exists() else RUN/'E0/precalibration_checks.json',{'checks':checks,'details':details})
     assert all(checks.values()),checks
-    cal=calibrate(cache,train,metric)
+    cal=json.loads((RUN/'calibration.json').read_text()) if (RUN/'calibration.json').exists() else calibrate(cache,train,metric)
     checks.update(baseline(cache,dev,cal,metric));small,sd=small_sample(cache,train,cal);checks.update(small);details.update(sd)
     checks['backbone_prior_hashes_unchanged']=cache.frozen_initial==cache.frozen_hashes()
     checks['backbone_prior_no_grad']=all(p.grad is None for m in [cache.model,cache.rain,cache.structure] for p in m.parameters())

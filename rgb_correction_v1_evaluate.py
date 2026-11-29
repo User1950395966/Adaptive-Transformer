@@ -64,13 +64,13 @@ def evaluate_endpoint(cache,dev,head,label,cal,metric):
             elif label!='constant':np.savez_compressed(out/'maps'/f'{key}.npz',c=cc)
             # Equivalent FP32 combination: c plus shared T0 B exactly reconstructs pre/clamp.
             y=image(row,'gt').cuda();yy=y[0].cpu().numpy();lp=float(metric(pred,y,normalize=True).mean())
-            meta=cache.meta[row['sample_id']];maps=gt_maps(cache.tensor(cache.get(row),'I'),y,meta['X_shape'][-2:],thresholds)
-            masks={q:maps['full'][q][0,0].cpu().numpy() for q in QUADS}
-            ids=np.full(yy.shape[-2:],255,np.uint8)
-            for qi,q in enumerate(QUADS):ids[masks[q]]=qi
             source=mask_index[row['sample_id']]
+            maskpath=ROOT/'runs/rpsa_v4_query_20261124/A0/region_cache'/f'{key}.npz'
+            with np.load(maskpath) as saved_mask:ids=saved_mask['full_quadrant_ids']
+            assert sha256(REGIONS)==sha256(RUN/'regions.json')
+            assert ids.dtype==np.uint8 and ids.shape==yy.shape[-2:] and (ids<4).all()
             assert digest(ids)==source['full_mask_sha256'] and row['input']['sha256']==source['input_sha256'] and row['gt']['sha256']==source['gt_sha256']
-            assert (ids<4).all()
+            masks={q:ids==qi for qi,q in enumerate(QUADS)}
         d=pp.astype(np.float64)-bb.astype(np.float64);target=yy.astype(np.float64)-bb.astype(np.float64);ce=cc.astype(np.float64)-target
         fields={'sample_id':row['sample_id'],'scene_id':row['scene_id']}
         record={**fields,'lpips':lp,'correction_target_mae':float(abs(ce).mean()),'correction_target_mse':float((ce*ce).mean()),

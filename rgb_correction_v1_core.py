@@ -14,7 +14,7 @@ from rpsa_v3_common import StructurePredictor, image, sobel, setup
 from rpsa_v3_adapter import module_hash
 
 RUN=ROOT/'runs/rgb_correction_v1_20261129'
-DOC=Path('/root/autodl-fs/adaptive_transformer/revision/RGB校正_v1_20261129')
+DOC=Path('/root/autodl-fs/adaptive_transformer/11_RGB校正_v1/E0-E2_20261129/证据快照')
 STATE=Path('/root/autodl-fs/adaptive_transformer/Project_State.md')
 REV=Path('/root/autodl-fs/adaptive_transformer/revision')
 SEEDS=[401,402,403]
@@ -89,6 +89,7 @@ class FullImageCache:
         self.captured={};self.handle=self.model.decoder_level2[0].attn.register_forward_pre_hook(lambda m,args:self.captured.update(x=args[0].detach()))
         self.thresholds=json.loads(CONFIG.read_text())['thresholds']
         self.frozen_initial=self.frozen_hashes()
+        if (RUN/'cache_metadata.json').exists():self.meta={r['sample_id']:r for r in json.loads((RUN/'cache_metadata.json').read_text())['entries']}
     def frozen_hashes(self):return {k:module_hash(m.state_dict().items()) for k,m in [('F0',self.model),('rain',self.rain),('structure',self.structure)]}
     def get(self,row):
         sid=row['sample_id'];assert sid in self.allowed and row['project_split'] in ('train','dev')

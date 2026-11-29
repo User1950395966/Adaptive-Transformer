@@ -3,13 +3,14 @@ import argparse,traceback
 from rgb_correction_v1_core import *
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--initialize',action='store_true');args=ap.parse_args();setup(20261129)
+    ap=argparse.ArgumentParser();ap.add_argument('--initialize',action='store_true');ap.add_argument('--resume-engineering',action='store_true');args=ap.parse_args();setup(20261129)
     try:
         if args.initialize:train,dev=initialize()
         else:
             _,_,train,dev=load_rows();train=sorted(train,key=lambda r:r['sample_id']);dev=sorted(dev,key=lambda r:r['sample_id'])
+            assert args.resume_engineering,'explicit engineering resume required'
             assert (RUN/'protocol.json').exists() and not (RUN/'E0/receipt.json').exists(),'inspect existing state before resuming'
-        write_json(RUN/'execution_sources.json',{'code_commit':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
+        write_json(RUN/('execution_sources_resumed.json' if args.resume_engineering else 'execution_sources.json'),{'code_commit':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
             'source_hashes':{p.name:sha256(p) for p in Path('.').glob('rgb_correction_v1_*.py')}})
         cache=FullImageCache(train+dev)
         from rgb_correction_v1_e0 import execute

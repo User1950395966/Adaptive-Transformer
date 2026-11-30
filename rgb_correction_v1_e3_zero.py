@@ -9,7 +9,7 @@ def main():
       saved,head,opt=load_parent(seed);assert saved['step']==1500
       schema=[(n,tuple(p.shape),str(p.dtype),p.requires_grad) for n,p in head.named_parameters()]
       for label,route in A_CONDITIONS.items():
-        z,b,_,h=cache.batch(train_desc[seed],route);gt=image(cache.allowed[train_desc[seed][0]],'gt').cuda() # only for loss path below
+        z,b,_,h=cache.batch(train_desc[seed],route)
         with torch.no_grad():out=head(z);out_zero=head(cache.batch(train_desc[seed],('zero','zero'))[0]);
         assert tensor_hash(out)==tensor_hash(out_zero)
         real_nonzero=(route[0]!='zero' and float(z[:,108].abs().sum())>0) or (route[1]!='zero' and float(z[:,109].abs().sum())>0)

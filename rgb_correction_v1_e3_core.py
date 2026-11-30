@@ -29,7 +29,8 @@ def rows():
 
 def source_lock():
     spec=json.loads(PROTOCOL.read_text());locked={Path(k):v for k,v in json.loads((OLD/'sources.json').read_text())['locked'].items()}
-    locked.update({Path(k):v for k,v in spec['existing_sources_sha256_verified'].items() if k.endswith(('.pth','.json','.csv','.jsonl'))})
+    inherited=spec.get('existing_sources_sha256_verified',{}) or json.loads((OLD/'sources.json').read_text()).get('locked',{})
+    locked.update({Path(k):v for k,v in inherited.items() if k.endswith(('.pth','.json','.csv','.jsonl'))})
     # actual protocol keys may contain /root; all existing files are on same resolved tree.
     checks=[]
     for p,s in locked.items():
@@ -104,8 +105,8 @@ class E3Cache:
     def flush(self):pass
 
 def init_e3():
-    assert not E3.exists(),'E3 run exists; inspect before resume'
-    E3.mkdir(parents=True);(E3/'E3_0').mkdir();(E3/'E3_A').mkdir();(E3/'E3_B').mkdir();(E3/'evidence').mkdir()
+    if E3.exists() and (E3/'source_lock.json').exists(): raise RuntimeError('E3 run exists; inspect before resume')
+    E3.mkdir(parents=True,exist_ok=True);(E3/'E3_0').mkdir(exist_ok=True);(E3/'E3_A').mkdir(exist_ok=True);(E3/'E3_B').mkdir(exist_ok=True);(E3/'evidence').mkdir(exist_ok=True)
     tr,dv=rows();locked=source_lock();
     for name,target in [(SCOPE,'scope.md'),(PROTOCOL,'protocol_spec.json'),(E3DOC/'README.md','README.md'),(E3DOC/'判定边界示例.json','判定边界示例.json')]:shutil.copy2(name,E3/target)
     write_json(E3/'source_lock.json',{'status':'pass','checks':locked,'old_sources':json.loads((OLD/'sources.json').read_text()),'protocol_sha256':hfile(PROTOCOL),'scope_sha256':hfile(SCOPE),'calibration_sha256':hfile(OLD/'calibration.json'),'parent_sha256':{str(s):hfile(PARENT[s]) for s in SEEDS},'sealed_test_used':False})

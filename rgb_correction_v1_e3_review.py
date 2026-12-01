@@ -40,8 +40,20 @@ def review():
             z=measured(label,'0',seed);t=measured(label,'T0',seed);lp=z['lpips'];p=lp['mu_C']<=.9975*lp['mu_ref'];ci=lp['q99']<0
             ev=json.loads((RUN/'evaluation'/label/str(seed)/'summary.json').read_text());train=json.loads((RUN/'E3_A'/label/str(seed)/'summary.json').read_text())
             usage=True
+            deps=csvrows(RUN/'evaluation'/label/str(seed)/'dependency_per_image.csv')
+            logs=csvrows(RUN/'E3_A'/label/str(seed)/'training.csv')
+            def depmean(mode):
+                g={}
+                for r in deps:
+                    if r['mode']==mode:g.setdefault(r['scene_id'],[]).append(float(r['output_rms']))
+                assert len(g)==30 and all(len(v)==6 for v in g.values())
+                return statistics.fmean(statistics.fmean(v) for v in g.values())
             for tag,name in [('r','rain'),('s','structure')]:
-                if tag in ev['usage']:usage &= ev['usage'][tag]['pass'] and train['slot_final'][name]['weight_l2']>0 and train['first_learning_pass']
+                if tag in ev['usage']:
+                    D=depmean('drop_'+tag);N=depmean('normal_repeat');u=D>max(10*N,1e-8)
+                    assert abs(D-ev['usage'][tag]['mean_scene_drop_RMS'])<1e-18 and u==ev['usage'][tag]['pass']
+                    assert float(logs[0][name+'_grad_l2'])>0 and float(logs[0][name+'_delta_l2'])>0 and float(logs[0][name+'_exp_avg_sq_l2'])>0
+                    usage &= u and train['slot_final'][name]['weight_l2']>0 and train['first_learning_pass']
             ok=p and ci and pixel(z) and pixel(t) and t['lpips']['mu_C']<=.995*t['lpips']['mu_ref'] and t['lpips']['q95']<0 and usage
             assert ok==next(s['eligible'] for s in d['candidates'][label]['seeds'] if s['seed']==seed)
             ss.append(ok);gg.append(1-lp['mu_C']/lp['mu_ref'])

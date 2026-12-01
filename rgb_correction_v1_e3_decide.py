@@ -128,5 +128,5 @@ def finalize(cache):
     b=json.loads((E3/'E3_B/decision/decision.json').read_text()) if selected else None
     summary={'status':'complete_computation_pending_review','decision':b['status'] if b else a['status'],'selected_candidate':selected,'A_updates':6000,'B_updates':(9000 if selected=='RS' else 4500) if selected else 0,'preflight_updates':0,'sealed_test_used':False,'final_independent_validation':False}
     summary['total_updates']=summary['A_updates']+summary['B_updates'];write_json(E3/'summary.json',summary)
-    if not selected:write_json(E3/'E3_B/status.json',{'status':'not_executed','reason':'no_eligible_A_candidate','optimizer_updates':0,'potential_contrasts':12,'all_entries':'NA'})
+    if not selected:write_json(E3/'E3_B/status.json',{'status':'not_executed','reason':'no_eligible_A_candidate','optimizer_updates':0,'potential_contrasts':12,'family':[{'real':'RS' if c.startswith('RS_') else c.split('_')[0],'control':c,'status':'NA','executed':False,'per_contrast_alpha':.05/12} for c in json.loads(PROTOCOL.read_text())['stages']['E3_B']['possible_controls']]})
     cache.flush();print('E3_COMPUTATION_COMPLETE',json.dumps(summary),flush=True)

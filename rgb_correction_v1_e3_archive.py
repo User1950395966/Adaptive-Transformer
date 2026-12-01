@@ -118,7 +118,7 @@ def main():
       '本dev已重复使用，F0经dev选择，三个seed只补充新增训练重复性；不宣称确认性独立验证或优于外部方法。A/B分阶段开发分析不合并声称新的确认性家族错误率。本批按停止点交回审计，不追加seed/loss/架构/长训/效率/sealed test。',
       '', '流程采用experimental-design技能的配对、容量控制、分阶段规则与scene重采样；流程来源：Kassis, T., Agarwal, V., He, Y., Patel, D., & Brueckner, A. M. (2026). Scientific Agent Skills: A Library of Procedural Knowledge for Research Agents. https://arxiv.org/abs/2609.00065。仅为流程来源，不提供本方法性能证据。',
       '',f'运行证据：`{E3}`；规范文档目录：`{E3DOC}`。']
-    name='RGB校正_v1_E3执行报告_'+datetime.now(timezone.utc).strftime('%Y%m%d')+'.md';content='\n'.join(report)+'\n';(E3/name).write_text(content);(E3DOC/name).write_text(content)
+    reportname='RGB校正_v1_E3执行报告_'+datetime.now(timezone.utc).strftime('%Y%m%d')+'.md';content='\n'.join(report)+'\n';(E3/reportname).write_text(content);(E3DOC/reportname).write_text(content)
     for stage in ['E3_0','E3_A','E3_B']:
         dest=E3DOC/stage;dest.mkdir(exist_ok=True)
         if stage=='E3_0':
@@ -128,12 +128,12 @@ def main():
     doc=E3DOC/'证据快照';doc.mkdir(exist_ok=True)
     for p in E3.glob('*.json'):shutil.copy2(p,doc/p.name)
     for p in (E3/'final').glob('*.csv'):shutil.copy2(p,doc/p.name)
-    (E3DOC/'执行结果索引.md').write_text(f'# E3执行结果\n\n状态：{summary["decision"]}；本批完成交回审计。\n\n- [执行报告]({name})\n- [E3-0](E3_0/)\n- [E3-A](E3_A/)\n- [E3-B](E3_B/)\n- [证据索引](证据快照/)\n\n新增优化器更新：{summary["total_updates"]}；sealed test读取0。\n')
+    (E3DOC/'执行结果索引.md').write_text(f'# E3执行结果\n\n状态：{summary["decision"]}；本批完成交回审计。\n\n- [执行报告]({reportname})\n- [E3-0](E3_0/)\n- [E3-A](E3_A/)\n- [E3-B](E3_B/)\n- [证据索引](证据快照/)\n\n新增优化器更新：{summary["total_updates"]}；sealed test读取0。\n')
     # Index only stable files after all computation/review logs have closed.
     indexed=[{'path':str(p.relative_to(E3)),'bytes':p.stat().st_size,'sha256':hfile(p)} for p in sorted(E3.rglob('*')) if p.is_file() and p.name not in ['evidence_index.json','completion_receipt.json']]
     write_json(E3/'evidence_index.json',{'run_root':str(E3),'code_commit':commit,'sources':sources,'files':indexed,'old_E0_E2_unchanged':True,'initial_failed_runs':'invalidated/pre_update_implementation','data_access':access})
     write_json(E3/'completion_receipt.json',{'status':'complete_return_for_audit','decision':summary['decision'],'selected_candidate':a['selected_candidate'],'A_updates':summary['A_updates'],'B_updates':summary['B_updates'],'optimizer_updates':summary['total_updates'],'preflight_updates':0,'tests_passed':nt,'compiled_sources':compiled,'indexed_files':len(indexed),'code_commit':commit,'sealed_test_used':False})
     for name in ['evidence_index.json','completion_receipt.json']:shutil.copy2(E3/name,doc/name)
-    e3state('最终报告与归档完成',f'- 判定={summary["decision"]}；候选={a["selected_candidate"]}。A更新{summary["A_updates"]}，B更新{summary["B_updates"]}，总计{summary["total_updates"]}；预检/恢复额外更新0。\n- 独立CSV/输出重建与采样复算通过，{nt}项测试、{compiled}份源码编译检查通过，{len(cp)}个状态恢复通过；旧E0–E2全部hash未变。\n- 报告：11_RGB校正_v1/E3_先验增量_20261129/{name}；规范阶段目录下E3_0/A/B及证据快照已收纳。sealed test读取0，完成后交回审计。')
+    e3state('最终报告与归档完成',f'- 判定={summary["decision"]}；候选={a["selected_candidate"]}。A更新{summary["A_updates"]}，B更新{summary["B_updates"]}，总计{summary["total_updates"]}；预检/恢复额外更新0。\n- 独立CSV/输出重建与采样复算通过，{nt}项测试、{compiled}份源码编译检查通过，{len(cp)}个状态恢复通过；旧E0–E2全部hash未变。\n- 报告：11_RGB校正_v1/E3_先验增量_20261129/{reportname}；规范阶段目录下E3_0/A/B及证据快照已收纳。sealed test读取0，完成后交回审计。')
     print('ARCHIVED',len(indexed),summary['decision'],flush=True)
 if __name__=='__main__':main()

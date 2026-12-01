@@ -29,7 +29,7 @@ def main():
       # actual GT replacement isolation: same prediction, different scoring loss.
       z,b,_,h=cache.batch(train_desc[seed],A_CONDITIONS['RS']);withgt=torch.cat([image(cache.allowed[d['sample_id']],'gt')[...,d['y']:d['y']+128,d['x']:d['x']+128].cuda() for d in train_desc[seed]])
       perm=torch.roll(withgt,1,dims=-1)
-      with torch.no_grad():pred=head(z)
+      with torch.no_grad():pred=head(z)[...,3:-3,3:-3]
       loss1=(pred.permute(0,2,3,1)-withgt.permute(0,2,3,1)).square().mean();loss2=(pred.permute(0,2,3,1)-perm.permute(0,2,3,1)).square().mean()
       write_json(E3/'E3_0'/f'gt_isolation_{seed}.json',{'prediction_hash':tensor_hash(pred),'prediction_hash_repeated':tensor_hash(head(z)),'same_prediction':tensor_hash(pred)==tensor_hash(head(z)),'loss_original':float(loss1),'loss_permuted':float(loss2),'loss_changed':float(loss1)!=float(loss2),'optimizer_updates':0})
       del head,opt

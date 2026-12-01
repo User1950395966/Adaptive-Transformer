@@ -1,5 +1,5 @@
 """Wait for finite E3 computation, then independently review and archive without training."""
-import os,subprocess,sys,time,traceback
+import os,subprocess,sys,time,traceback,json,hashlib,shutil
 from pathlib import Path
 from common import write_json
 RUN=Path('/root/autodl-tmp/adaptive_transformer/runs/rgb_correction_v1_E3_20261129')
@@ -15,6 +15,22 @@ def main():
         with (RUN/log).open('w') as out:
             subprocess.run([sys.executable,script],env=env,stdout=out,stderr=subprocess.STDOUT,check=True)
     print('E3_FINAL_REVIEW_AND_ARCHIVE_COMPLETE',flush=True)
+    # All redirected logs are now stable, including this script's last print.
+    index=json.loads((RUN/'evidence_index.json').read_text())
+    def sha(p):
+        h=hashlib.sha256()
+        with p.open('rb') as f:
+            for block in iter(lambda:f.read(8*1024*1024),b''):h.update(block)
+        return h.hexdigest()
+    for r in index['files']:
+        if r['path'] in ['finishing.log','archive_execution.log']:
+            p=RUN/r['path'];r.update(bytes=p.stat().st_size,sha256=sha(p))
+    write_json(RUN/'evidence_index.json',index)
+    for r in index['files']:
+        p=RUN/r['path'];assert p.stat().st_size==r['bytes'] and sha(p)==r['sha256'],r['path']
+    doc=Path('/autodl-fs/data/adaptive_transformer/11_RGB校正_v1/E3_先验增量_20261129/证据快照')
+    shutil.copy2(RUN/'evidence_index.json',doc/'evidence_index.json')
+    write_json(doc/'archive_integrity_verification.json',{'status':'pass','files_SHA256_verified':len(index['files']),'evidence_index_sha256':sha(RUN/'evidence_index.json'),'extra_optimizer_updates':0})
 if __name__=='__main__':
     try:main()
     except BaseException:

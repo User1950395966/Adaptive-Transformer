@@ -34,7 +34,7 @@ def diffstats(a,b):
 def evaluate_head(cache,seed,label,condition,metric,head,out,controls=True,reproduce=False):
     out.mkdir(parents=True,exist_ok=False);(out/'maps').mkdir();tr,dev=rows()
     mi={r['sample_id']:r for r in json.loads((ROOT/'runs/rpsa_v4_query_20261124/A0/region_cache/index.json').read_text())['images']}
-    defs=routes(label,condition,controls);whole=[];qr=[];dep=[];prior=[];tasks=[];before=object_hash(head.state_dict());head.eval()
+    defs=routes(label,condition,controls);whole=[];qr=[];extra_region_rows=[];dep=[];prior=[];tasks=[];before=object_hash(head.state_dict());head.eval()
     # Score RGB/SSIM with the original metric in independent CPU workers.
     with concurrent.futures.ProcessPoolExecutor(max_workers=6,mp_context=multiprocessing.get_context('spawn')) as pool:
       for i,row in enumerate(dev):
@@ -60,6 +60,13 @@ def evaluate_head(cache,seed,label,condition,metric,head,out,controls=True,repro
           for ch,name in enumerate('RGB'):
               r.update({name+'_c_bias':float(c[ch].mean(dtype=np.float64)),name+'_c_abs':float(abs(c[ch]).mean(dtype=np.float64)),name+'_c_negative_fraction':float((c[ch]<0).mean()),name+'_c_positive_fraction':float((c[ch]>0).mean())})
           tasks.append((pool.submit(score_rgb,pred,yy,pre),r));qr.extend(region_stats(pred,yy,b,masks,{**fields,'mode':mode,'reference':'T0'}))
+          # Small tables retain intervention direction relative to all fixed references.
+          for ref in ['parent','0']:
+              parentfile=OLD/'evaluation'/f'E2_L_{seed}'/'maps'/f'{key}.npz'
+              refpath=parentfile if ref=='parent' else E3/'evaluation/0'/str(seed)/'maps'/f'{key}.npz'
+              if refpath.exists():
+                  reference_output=np.clip(b+np.load(refpath)['c'],0,1)
+                  extra_region_rows.extend(region_stats(pred,yy,reference_output,masks,{**fields,'mode':mode,'reference':ref}))
           diff=diffstats(pred,normal['pred']);cd=diffstats(c,normal['c'])
           dep.append({**fields,'mode':mode,**{'output_'+k:v for k,v in diff.items()},**{'c_'+k:v for k,v in cd.items()}})
         repeat=outputs['repeat'];dep.append({**fields,'mode':'normal_repeat',**{'output_'+k:v for k,v in diffstats(repeat['pred'],normal['pred']).items()},**{'c_'+k:v for k,v in diffstats(repeat['c'],normal['c']).items()}})
@@ -71,7 +78,7 @@ def evaluate_head(cache,seed,label,condition,metric,head,out,controls=True,repro
     for mode in defs:
         wr=[r for r in whole if r['mode']==mode];q=[r for r in qr if r['mode']==mode];dest=out if mode=='normal' else out/'controls'/mode;dest.mkdir(parents=True,exist_ok=True)
         csv_write(dest/'whole_per_image.csv',wr);csv_write(dest/'whole_per_scene.csv',summarize_scenes(wr));csv_write(dest/'quadrants_per_image.csv',q);csv_write(dest/'quadrants_per_scene.csv',summarize_scenes(q,True))
-    csv_write(out/'dependency_per_image.csv',dep);csv_write(out/'prior_per_image.csv',prior)
+    csv_write(out/'extra_reference_intervention_regions.csv',extra_region_rows);csv_write(out/'dependency_per_image.csv',dep);csv_write(out/'prior_per_image.csv',prior)
     use={}
     for name,i in [('r',0),('s',1)]:
         active=condition[i]!='zero';drop='drop_'+name

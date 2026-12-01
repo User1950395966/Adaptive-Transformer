@@ -77,6 +77,15 @@ def main():
     sources={p.name:hfile(p) for p in Path('.').glob('rgb_correction_v1_e3_*.py')}
     environment={'torch':torch.__version__,'python':sys.version,'device':torch.cuda.get_device_name(0),'TF32':False,'FP32':True,'packages':{x:importlib.metadata.version(x) for x in ['torch','torchvision','numpy','scipy','lpips','Pillow']}}
     write_json(E3/'environment.json',environment)
+    # Identical frozen modules are instantiated in every arm; count actual parameter elements.
+    from common import build_model
+    from rpsa_model import PriorPredictor
+    from rpsa_v3_common import StructurePredictor
+    import lpips
+    frozen_models={'F0':build_model(seed=None),'rain':PriorPredictor(96),'structure':StructurePredictor(),'LPIPS':lpips.LPIPS(net='alex',version='0.1')}
+    frozen_counts={k:sum(p.numel() for p in model.parameters()) for k,model in frozen_models.items()}
+    write_json(E3/'parameter_counts.json',{'registered_head':22915,'trainable_head':22915,'frozen_by_module':frozen_counts,'frozen_total':sum(frozen_counts.values()),'all_conditions_same_schema':True,'actual_gradient_elements':'per-step training CSV; zero slots have 64 inactive elements','audit_optimizer_updates':0})
+    del frozen_models
     access={'sealed_test_pixels_read':0,'sealed_test_used':False,'preflight_optimizer_updates':0,'A_updates':summary['A_updates'],'B_updates':summary['B_updates'],'total_updates':summary['total_updates'],'long_training_updates':0,'new_architecture_or_loss':False,'original_E0_E2_files_verified':len(oldindex['files'])}
     write_json(E3/'data_access.json',access)
     summary.update(status='complete_return_for_audit',independent_review='pass',tests_passed=nt,compiled_sources=compiled,code_commit=commit,original_evidence_unchanged=True);write_json(E3/'summary.json',summary)

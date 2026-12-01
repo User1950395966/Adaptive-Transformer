@@ -138,6 +138,12 @@ def main():
     for p in E3.glob('*.json'):shutil.copy2(p,doc/p.name)
     for p in (E3/'final').glob('*.csv'):shutil.copy2(p,doc/p.name)
     (E3DOC/'执行结果索引.md').write_text(f'# E3执行结果\n\n状态：{summary["decision"]}；本批完成交回审计。\n\n- [执行报告]({reportname})\n- [E3-0](E3_0/)\n- [E3-A](E3_A/)\n- [E3-B](E3_B/)\n- [证据索引](证据快照/)\n\n新增优化器更新：{summary["total_updates"]}；sealed test读取0。\n')
+    stage_index=E3DOC.parent/'README.md'
+    if 'E3执行结果' not in stage_index.read_text():
+        with stage_index.open('a') as f:f.write(f'\n\n## E3执行结果\n\n- [实际执行报告](E3_先验增量_20261129/{reportname})：{summary["decision"]}；{summary["total_updates"]}次更新；本批完成交回审计。\n')
+    root_index=STATE.parent/'README.md'
+    if '- RGB校正v1 E3最新执行：' not in root_index.read_text():
+        with root_index.open('a') as f:f.write(f'\n- RGB校正v1 E3最新执行：[执行报告](11_RGB校正_v1/E3_先验增量_20261129/{reportname})，状态 `{summary["decision"]}`。\n')
     # Index only stable files after all computation/review logs have closed.
     indexed=[{'path':str(p.relative_to(E3)),'bytes':p.stat().st_size,'sha256':hfile(p)} for p in sorted(E3.rglob('*')) if p.is_file() and p.name not in ['evidence_index.json','completion_receipt.json']]
     write_json(E3/'evidence_index.json',{'run_root':str(E3),'code_commit':commit,'sources':sources,'files':indexed,'old_E0_E2_unchanged':True,'initial_failed_runs':'invalidated/pre_update_implementation','data_access':access})

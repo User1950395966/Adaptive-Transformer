@@ -28,13 +28,14 @@ def rows():
     _,_,tr,dv=load_rows();return sorted(tr,key=lambda r:r['sample_id']),sorted(dv,key=lambda r:r['sample_id'])
 
 def source_lock():
-    spec=json.loads(PROTOCOL.read_text());locked={Path(k):v for k,v in json.loads((OLD/'sources.json').read_text())['locked'].items()}
-    inherited=spec.get('existing_sources_sha256_verified',{}) or json.loads((OLD/'sources.json').read_text()).get('locked',{})
-    locked.update({Path(k):v for k,v in inherited.items() if k.endswith(('.pth','.json','.csv','.jsonl'))})
-    # actual protocol keys may contain /root; all existing files are on same resolved tree.
+    spec=json.loads(PROTOCOL.read_text());src=json.loads((OLD/'sources.json').read_text())
+    locked={Path(k):v for k,v in {**src['locked'],**src.get('additional',{})}.items()}
+    locked[Path(spec['calibration']['path'])]=spec['calibration']['sha256']
+    for seed,r in spec['parents'].items():locked[Path(r['path'])]=r['sha256']
+    for seed,h in spec['sampling_prefix_sha256'].items():locked[OLD/'sampling'/f'{seed}.csv']=h
     checks=[]
-    for p,s in locked.items():
-        if p.exists():checks.append({'path':str(p),'expected':s,'actual':hfile(p),'pass':hfile(p)==s})
+    for p,h in locked.items():
+        actual=hfile(p);checks.append({'path':str(p),'expected':h,'actual':actual,'pass':actual==h})
     assert all(z['pass'] for z in checks),[z for z in checks if not z['pass']]
     return checks
 
@@ -81,7 +82,7 @@ class E3Cache:
                 if typ == f'real_{key}':
                     v=v-self.cal[mu_key]
                 elif typ == f'mean_{key}':
-                    m=float(v.double().mean().item());v=v.new_full(v.shape,m-self.cal[mu_key])
+                    m=v.double().mean().float();v=m.expand_as(v)-self.cal[mu_key]
                 else:
                     v=torch.roll(v,(hw[0]//2,hw[1]//2),dims=(-2,-1))-self.cal[mu_key]
             elif typ == f'proxy_{key}':
@@ -102,8 +103,9 @@ class E3Cache:
             zs.append(z[...,y-3:y+131,x-3:x+131]);bs.append(b[...,y:y+128,x:x+128]);common.append(h['shared']);slots.append((h['slot_r'],h['slot_s']));allz.append(h['z'])
             if targets:ys.append(image(row,'gt')[...,y:y+128,x:x+128].cuda())
         zz=torch.cat(zs);bb=torch.cat(bs);yy=torch.cat(ys) if targets else None
-        return zz,bb,yy,{'z':tensor_hash(zz),'B':tensor_hash(bb),'Y':tensor_hash(yy) if targets else None,'common_per_image':common,'slot_per_image':slots,'z_per_image':allz,'descriptors':object_hash(descriptors)}
-    def flush(self):pass
+        return zz,bb,yy,{'z':tensor_hash(zz),'z_first108':tensor_hash(zz[:,:108]),'slot108':tensor_hash(zz[:,108:109]),'slot109':tensor_hash(zz[:,109:110]),'B':tensor_hash(bb),'Y':tensor_hash(yy) if targets else None,'common_per_image':common,'slot_per_image':slots,'z_per_image':allz,'descriptors':object_hash(descriptors)}
+    def flush(self):
+        write_json(E3/'cache_metadata.json',{'entries':list(self.meta.values()),'hits':self.base.hits,'misses':self.base.misses,'bytes':self.base.bytes,'mode':'native FP32 RAM LRU; old cache metadata read-only','sealed_test_pixels_read':0})
 
 def init_e3():
     if E3.exists() and (E3/'source_lock.json').exists(): raise RuntimeError('E3 run exists; inspect before resume')
@@ -115,3 +117,65 @@ def init_e3():
     protocol=json.loads(PROTOCOL.read_text());write_json(E3/'protocol_runtime.json',{'protocol_sha256':hfile(PROTOCOL),'code_commit':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'device':torch.cuda.get_device_name(0),'torch':torch.__version__,'python':sys.version,'TF32':False,'formal_A_updates':0,'formal_B_updates':0,'parents':{str(s):hfile(PARENT[s]) for s in SEEDS},'conditions':A_CONDITIONS})
     e3state('E3-0 协议与来源锁定','- E3清单和protocol_spec.json已复制到新运行目录；来源、校准、三个E2-L parent及采样1500步前缀逐项核验。旧E0–E2目录只读，sealed test像素读取0。\n- A/B潜在运行顺序、2000步采样表和父checkpoint哈希已锁定。')
     return tr,dv
+
+
+def schedule(seed):
+    groups={}
+    for r in csv.DictReader((E3/'sampling'/f'{seed}_2000.csv').open()):
+        groups.setdefault(int(r['step']),[]).append({'sample_id':r['sample_id'],'y':int(r['y']),'x':int(r['x'])})
+    return groups
+
+def condition_slots(entry,meta,cal,condition):
+    # Independent reference route used by preflight and contract tests.
+    vals=[]
+    for key,typ in zip(['r','s'],condition):
+        raw=torch.from_numpy(entry[key])[None].cuda();v=up(raw,meta['padded_shape'],(meta['H'],meta['W']))
+        mu=cal['mu_'+key]
+        if typ=='zero':a=torch.zeros_like(v)
+        elif typ=='real_'+key:a=v-mu
+        elif typ=='mean_'+key:a=v.double().mean().to(torch.float32).expand_as(v)-mu
+        elif typ=='shift_'+key:a=torch.roll(v,(meta['H']//2,meta['W']//2),(-2,-1))-mu
+        elif typ=='proxy_'+key:
+            p=up(torch.from_numpy(entry['proxy_'+key])[None].cuda(),meta['padded_shape'],(meta['H'],meta['W']))
+            stats=cal['scalars'];a=(stats[key]['std']/stats['proxy_'+key]['std'])*(p-stats['proxy_'+key]['mean'])
+        else:raise ValueError(typ)
+        vals.append(a)
+    return torch.cat(vals,1)
+
+def freeze_orders():
+    spec=json.loads(PROTOCOL.read_text());rng=random.Random(20261129)
+    a=[{'seed':s,'condition':c,'stage':'E3_A','route':list(route)} for c,route in A_CONDITIONS.items() for s in SEEDS];rng.shuffle(a)
+    b=[{'seed':s,'condition':c,'stage':'E3_B','route':route} for c,route in spec['stages']['E3_B']['possible_controls'].items() for s in SEEDS];rng.shuffle(b)
+    dest=E3/'run_matrix.json'
+    if dest.exists():assert json.loads(dest.read_text())=={'A':a,'potential_B':b,'seed':20261129}
+    else:write_json(dest,{'A':a,'potential_B':b,'seed':20261129})
+    csv_write(E3/'run_matrix.csv',[{**r,'route':str(r['route']),'order':i+1} for part in [a,b] for i,r in enumerate(part)])
+    return a,b
+
+def parent_state(seed):
+    saved=torch.load(PARENT[seed],map_location='cpu',weights_only=False)
+    head=CorrectionHead(seed).cuda();head.load_state_dict(saved['head'],strict=True)
+    opt=optimizer(head);opt.load_state_dict(saved['optimizer'])
+    assert saved['step']==1500 and object_hash(head.state_dict())==object_hash(saved['head'])
+    own=opt.state_dict();assert object_hash(own)==object_hash(saved['optimizer'])
+    names=list(head.named_parameters());ids=own['param_groups'][0]['params']
+    mapping=[]
+    for (name,p),pid in zip(names,ids):
+        state=opt.state[p];ref=saved['optimizer']['state'][pid]
+        assert int(state['step'])==1500
+        assert state['exp_avg'].shape==p.shape and state['exp_avg_sq'].shape==p.shape
+        assert object_hash(state)==object_hash(ref)
+        mapping.append({'name':name,'state_id':pid,'shape':list(p.shape),'dtype':str(p.dtype),'state_hash':object_hash(state)})
+    assert len(mapping)==len(ids) and not head.first.weight[:,108:].any()
+    assert not opt.state[head.first.weight]['exp_avg'][:,108:].any() and not opt.state[head.first.weight]['exp_avg_sq'][:,108:].any()
+    restore_rng(saved['rng']);opt.zero_grad(set_to_none=True)
+    assert object_hash(rng_state())==object_hash(saved['rng'])
+    return saved,head,opt,mapping
+
+def pixel_guard(v):
+    checks={}
+    for m,bound in [('psnr',-.05),('ssim',-.0005),('mse',.01)]:
+        z=v[m];point=z['point']>=bound if m!='mse' else z['point']<=bound
+        ci=z['q05']>bound if m!='mse' else z['q95']<bound
+        checks[m]={'point':z['point'],'q05':z['q05'],'q95':z['q95'],'bound':bound,'point_pass':bool(point),'interval_pass':bool(ci),'pass':bool(point and ci)}
+    return {'pass':all(v['pass'] for v in checks.values()),'checks':checks}

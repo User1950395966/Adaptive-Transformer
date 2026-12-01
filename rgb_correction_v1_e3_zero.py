@@ -1,45 +1,87 @@
-"""E3-0 zero-update route, gradient, GT isolation and parent-state checks."""
+"""Complete E3-0 preflight. Backward permitted, optimizer.step never called."""
+from unittest.mock import patch
 from rgb_correction_v1_e3_core import *
-from rgb_correction_v1_e3_train import load_parent,group_schedule,slot_stats_with_opt
+from rgb_correction_v1_e0 import metric_model
+from rgb_correction_v1_e3_eval import input_predictions,evaluate_head
+from rgb_correction_v1_e3_train import snapshot_slots
+import rgb_correction_v1_core as oldcore
+import rpsa_v3_common as priorcore
+
+
+def validate_condition(cache,seed,label,condition,metric,stage='E3_0'):
+    before_rng=rng_state();saved,head,opt,mapping=parent_state(seed);parent_rng=rng_state();sch=schedule(seed);desc=sch[1501]
+    initial=object_hash(head.state_dict());oi=object_hash(opt.state_dict())
+    z,b,y,h=cache.batch(desc,condition);zero,b0,y0,h0=cache.batch(desc,('zero','zero'))
+    assert torch.equal(z[:,:108],zero[:,:108]) and torch.equal(b,b0) and torch.equal(y,y0)
+    assert object_hash(rng_state())==object_hash(parent_rng),'cache miss changes RNG'
+    assert all(p.numel()>0 for p in head.parameters()) and sum(p.numel() for p in head.parameters())==22915
+    with torch.no_grad():a=head(z);aa=head(zero)
+    assert torch.equal(a,aa)
+    # Reference slots from actual native cache arrays, independent transform expression.
+    for d in desc:
+        row=cache.allowed[d['sample_id']];full,_,_=cache.aligned(row,condition);reference=condition_slots(cache.get(row),cache.meta[row['sample_id']],cache.cal,condition)
+        assert torch.equal(full[:,108:],reference),'route values do not match native prior reference'
+    opt.zero_grad(set_to_none=True);c=head(z)[...,3:-3,3:-3];pre=b+c;loss=(pre-y).square().mean()/cache.cal['M0']+.10*metric(pre.clamp(0,1),y,normalize=True).mean()/cache.cal['P0'];loss.backward()
+    gradients={}
+    for j,(name,idx) in enumerate([('r',108),('s',109)]):
+        g=head.first.weight.grad[:,idx];active=condition[j]!='zero'
+        assert torch.isfinite(g).all()
+        assert (float(g.norm())>0 and float(z[:,idx].norm())>0) if active else not g.any()
+        gradients[name]={'active':active,'l2':float(g.norm()),'nnz':int(g.count_nonzero()),'max':float(g.abs().max()),'input_RMS':float(z[:,idx].square().mean().sqrt())}
+    assert any(p is head.first.weight for group in opt.param_groups for p in group['params'])
+    assert all(p.grad is None for model in [cache.model,cache.rain,cache.structure,metric] for p in model.parameters())
+    assert object_hash(head.state_dict())==initial and object_hash(opt.state_dict())==oi
+    opt.zero_grad(set_to_none=True);restore_rng(parent_rng)
+    # Restore schema/state/next batch/output without an update.
+    tmp=E3/stage/f'restore_{seed}_{label}.pth';tmp.parent.mkdir(parents=True,exist_ok=True)
+    torch.save({'head':head.state_dict(),'optimizer':opt.state_dict(),'rng':rng_state(),'next_batch':desc},tmp)
+    fs=torch.load(tmp,map_location='cpu',weights_only=False);cl=CorrectionHead(seed).cuda();cl.load_state_dict(fs['head']);op=optimizer(cl);op.load_state_dict(fs['optimizer'])
+    assert object_hash(op.state_dict())==oi and fs['next_batch']==sch[1501]
+    with torch.no_grad():assert torch.equal(head(z),cl(z))
+    restore_rng(fs['rng']);assert object_hash(rng_state())==object_hash(parent_rng)
+    dest=E3/stage/f'route_{label}_{seed}.json'
+    result={'status':'pass','condition':label,'seed':seed,'route':condition,'parameters':22915,'schema':[(n,list(p.shape),str(p.dtype)) for n,p in head.named_parameters()],
+      'optimizer_mapping':mapping,'optimizer_options':[{k:v for k,v in g.items() if k!='params'} for g in opt.param_groups],'head_parent_hash':initial,'optimizer_parent_hash':oi,'rng_parent_hash':object_hash(parent_rng),
+      'shared_hash':h['z_first108'],'B_hash':h['B'],'Y_hash':h['Y'],'slot108_hash':h['slot108'],'slot109_hash':h['slot109'],'full_z_hash':h['z'],'gradients':gradients,'initial_outputs_equal':True,'restoration':'pass','optimizer_updates':0}
+    write_json(dest,result);restore_rng(before_rng);return result
+
 
 def main():
-    setup(20261129);assert E3.exists();tr,dv=rows();cal=load_cal();cache=E3Cache(tr,dv,cal);results=[];train_desc={s:group_schedule(s)[1501] for s in SEEDS}
-    # All four conditions and three seeds: exact parent load, schema, initial output and route hashes.
+    setup(20261129);checks=source_lock();write_json(E3/'source_lock_revalidated.json',{'status':'pass','checks':checks})
+    freeze_orders();tr,dev=rows();cache=E3Cache(tr,dev,load_cal());metric=metric_model();records=[]
     for seed in SEEDS:
-      saved,head,opt=load_parent(seed);assert saved['step']==1500
-      schema=[(n,tuple(p.shape),str(p.dtype),p.requires_grad) for n,p in head.named_parameters()]
-      for label,route in A_CONDITIONS.items():
-        z,b,_,h=cache.batch(train_desc[seed],route)
-        with torch.no_grad():out=head(z);out_zero=head(cache.batch(train_desc[seed],('zero','zero'))[0]);
-        assert tensor_hash(out)==tensor_hash(out_zero)
-        real_nonzero=(route[0]!='zero' and float(z[:,108].abs().sum())>0) or (route[1]!='zero' and float(z[:,109].abs().sum())>0)
-        results.append({'seed':seed,'condition':label,'route':route,'schema_hash':object_hash(schema),'params':sum(p.numel() for p in head.parameters()),'initial_output_hash':tensor_hash(out),'zero_route_equal':True,'shared_hash':h['z_per_image'],'slot_hashes':h['slot_per_image'],'active_slot_nonzero_input':real_nonzero})
-      assert all(not head.first.weight[:,i].any() for i in [108,109])
-      # Real R/S/RS backward; no optimizer step.
-      for label,route in [('R',A_CONDITIONS['R']),('S',A_CONDITIONS['S']),('RS',A_CONDITIONS['RS'])]:
-        z,b,y,h=cache.batch(train_desc[seed],route);opt.zero_grad(set_to_none=True);c=head(z)[...,3:-3,3:-3] if z.shape[-2]>128 else head(z);pre=b+c;gt=torch.cat([image(cache.allowed[d['sample_id']],'gt')[...,d['y']:d['y']+128,d['x']:d['x']+128].cuda() for d in train_desc[seed]])
-        loss=(pre-gt).square().mean()/cal['M0'];loss.backward();assert torch.isfinite(loss)
-        grads={}
-        for name,idx,active in [('rain',108,route[0]!='zero'),('structure',109,route[1]!='zero')]:
-          g=head.first.weight.grad[:,idx];grads[name]={'active':active,'l2':float(g.norm()),'nnz':int(torch.count_nonzero(g)),'max':float(g.abs().max()),'finite':bool(torch.isfinite(g).all()),'optimizer_has_param':any(p is head.first.weight for g in opt.param_groups for p in g['params'])}
-          assert grads[name]['l2']>0 if active else grads[name]['l2']==0
-        assert all(p.grad is None for p in cache.model.parameters()) and all(p.grad is None for p in cache.rain.parameters()) and all(p.grad is None for p in cache.structure.parameters())
-        write_json(E3/'E3_0'/f'gradient_{seed}_{label}.json',{'seed':seed,'condition':label,'route':route,'loss':float(loss),'slots':grads,'optimizer_updates':0})
-        opt.zero_grad(set_to_none=True)
-      # actual GT replacement isolation: same prediction, different scoring loss.
-      z,b,_,h=cache.batch(train_desc[seed],A_CONDITIONS['RS']);withgt=torch.cat([image(cache.allowed[d['sample_id']],'gt')[...,d['y']:d['y']+128,d['x']:d['x']+128].cuda() for d in train_desc[seed]])
-      perm=torch.roll(withgt,1,dims=-1)
-      with torch.no_grad():pred=head(z)[...,3:-3,3:-3]
-      loss1=(pred.permute(0,2,3,1)-withgt.permute(0,2,3,1)).square().mean();loss2=(pred.permute(0,2,3,1)-perm.permute(0,2,3,1)).square().mean()
-      write_json(E3/'E3_0'/f'gt_isolation_{seed}.json',{'prediction_hash':tensor_hash(pred),'prediction_hash_repeated':tensor_hash(head(z)),'same_prediction':tensor_hash(pred)==tensor_hash(head(z)),'loss_original':float(loss1),'loss_permuted':float(loss2),'loss_changed':float(loss1)!=float(loss2),'optimizer_updates':0})
-      del head,opt
-    # Odd-size input and E2-L endpoint source checks via existing hashes/parent files.
-    odd=dv[0];meta=cache.meta.get(odd['sample_id']);z,b,h=cache.aligned(odd,A_CONDITIONS['RS']);assert z.shape[-2:]==b.shape[-2:]
-    e2checks=[]
+      for label,route in A_CONDITIONS.items():records.append(validate_condition(cache,seed,label,route,metric))
+    assert len({object_hash(r['schema']) for r in records})==1
     for seed in SEEDS:
-      oldeval=OLD/'evaluation'/f'E2_L_{seed}'
-      if oldeval.exists():e2checks.append({'seed':seed,'existing_endpoint':True,'maps':len(list((oldeval/'maps').glob('*.npz'))),'summary':json.loads((oldeval/'summary.json').read_text())['status']})
-    report={'status':'pass','conditions_checked':len(results),'gradient_checks':9,'gt_isolation_checks':3,'odd_dev_checked':odd['sample_id'],'schemas_equal':len({r['schema_hash'] for r in results})==1,'route_real_slots_nonzero':all(r['active_slot_nonzero_input'] for r in results if r['condition']!='0'),'parent_steps':{str(s):1500 for s in SEEDS},'optimizer_updates':0,'e2_endpoint_reuse':e2checks,'sealed_test_used':False}
-    write_json(E3/'E3_0/summary.json',report);write_json(E3/'E3_0/route_records.json',{'records':results});e3state('E3-0 零更新工程验收完成','- 三个seed、四个条件的参数schema、parent恢复和初始输出恒等通过；real_r/real_s路由替换旧的两个零槽，shared 108通道/B/Y保持配对。\n- 真实R/S/RS反传中活动槽梯度非零有限，禁用槽梯度为0；先验预测器、F0无梯度。实际GT替换测试显示预测hash不变而评分loss可变。无optimizer.step，sealed test读取0。')
-    print(json.dumps(report,ensure_ascii=False),flush=True)
+        rr=[r for r in records if r['seed']==seed]
+        for k in ['shared_hash','B_hash','Y_hash','head_parent_hash','optimizer_parent_hash','rng_parent_hash']:assert len({r[k] for r in rr})==1,k
+    # Actual full-image prediction pipeline with GT access forbidden, then two different scoring GTs.
+    gtchecks=[]
+    for seed in SEEDS:
+        saved,head,opt,mapping=parent_state(seed);row=dev[0];original_image=oldcore.image
+        def deny_gt(r,kind):
+            if kind=='gt':raise RuntimeError('GT reader forbidden during prediction')
+            return original_image(r,kind)
+        with patch.object(oldcore,'image',deny_gt),patch.object(priorcore,'image',deny_gt):
+            outputs=input_predictions(cache,row,head,A_CONDITIONS['RS'],{'normal':A_CONDITIONS['RS'],'zero':('zero','zero')})
+        yy=image(row,'gt')[0].numpy();permuted=np.roll(yy,1,axis=-1);pred=outputs['normal']['pred']
+        # Complete prediction pipeline invoked again with the same cached input and no GT access.
+        with patch.object(oldcore,'image',deny_gt),patch.object(priorcore,'image',deny_gt):second=input_predictions(cache,row,head,A_CONDITIONS['RS'],{'normal':A_CONDITIONS['RS']})
+        assert digest(pred)==digest(second['normal']['pred'])
+        l1=float(np.mean((pred.astype(np.float64)-yy)**2));l2=float(np.mean((pred.astype(np.float64)-permuted)**2));assert l1!=l2
+        # Nonzero parent head, whole image versus 3-halo center.
+        with torch.no_grad():
+            z,b,h=cache.aligned(row,A_CONDITIONS['RS']);c=head(z);y,x=40,60;core=head(z[...,y-3:y+131,x-3:x+131])[...,3:-3,3:-3]
+            err=float((core-c[...,y:y+128,x:x+128]).abs().max());assert err<=1e-6
+            pre=(b+c)[0].cpu().numpy();assert np.array_equal(pre,cache.get(row)['B']+c[0].cpu().numpy())
+        gtchecks.append({'seed':seed,'GT_reader_forbidden_during_all_prediction_calls':True,'same_prediction_hash':digest(pred),'GT_original_mse':l1,'GT_permuted_mse':l2,'GT_changes_loss':True,'halo_max_abs':err,'FP32_reconstruction_exact':True})
+    write_json(E3/'E3_0/GT_halo_reconstruction.json',{'status':'pass','checks':gtchecks,'optimizer_updates':0})
+    # Reproduce all three full 180-image parent endpoints with original locked metrics.
+    for seed in SEEDS:
+        saved,head,opt,mapping=parent_state(seed)
+        evaluate_head(cache,seed,f'parent_{seed}',('zero','zero'),metric,head,E3/'E3_0/reproduction'/str(seed),controls=False,reproduce=True)
+    report={'status':'pass','routes_checked':12,'full_parent_reproduction_outputs':540,'gradient_checks_including_zero':12,'GT_isolation_checks':3,'source_hashes_pass':True,'optimizer_name_mapping_pass':True,'frozen_hashes':cache.frozen_hashes(),'optimizer_updates':0,'supersedes':'invalidated/pre_update_implementation/E3_0/summary.json','all_prior_failures_before_optimizer_step':True}
+    write_json(E3/'E3_0/summary.json',report);cache.flush()
+    e3state('E3-0完整复验通过','- 旧预检回执已被完整验收替代，所有初期异常发生于optimizer.step之前、E3实际更新0。\n- 12路由的原生先验值、活动槽既定loss梯度、共同108通道/B/Y、具名optimizer状态/全部选项、parent RNG和恢复均验收通过。\n- 实际完整预测管道禁止GT读取且GT置换后预测相同；非零头halo与FP32重建通过。三个E2-L parent共540张全图输出及原锁定四指标全部复现。A与全部潜在B顺序已冻结。')
+    print('E3_0_COMPLETE',json.dumps(report),flush=True)
 if __name__=='__main__':main()

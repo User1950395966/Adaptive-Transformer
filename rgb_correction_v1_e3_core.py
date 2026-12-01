@@ -73,24 +73,25 @@ class E3Cache:
         mu=x.new_tensor(self.cal['mu_X'])[None,:,None,None];std=x.new_tensor(self.cal['sigma_X'])[None,:,None,None];x=(x-mu)/std
         shared=torch.cat([x,inp,b,inp-b,cues],1);assert shared.shape[1]==108
         slots=[];slot_names=[]
-        for typ,key,mu_key,std_key,proxy_key in [(condition[0],'r','mu_r',None,'proxy_r'),(condition[1],'s','mu_s',None,'proxy_s')]:
-            field=typ
-            if typ=='zero':v=torch.zeros((1,1,*hw),device='cuda')
-            else:
+        for typ,key,mu_key,proxy_key in [(condition[0],'r','mu_r','proxy_r'),(condition[1],'s','mu_s','proxy_s')]:
+            if typ == 'zero':
+                v=torch.zeros((1,1,*hw),device='cuda')
+            elif typ in (f'real_{key}', f'mean_{key}', f'shift_{key}'):
                 raw=self.base.tensor(entry,key);v=up(raw,padded,hw)
-                if typ=='real':v=v-self.cal[mu_key]
-                elif typ=='mean':
+                if typ == f'real_{key}':
+                    v=v-self.cal[mu_key]
+                elif typ == f'mean_{key}':
                     m=float(v.double().mean().item());v=v.new_full(v.shape,m-self.cal[mu_key])
-                elif typ=='shift':
+                else:
                     v=torch.roll(v,(hw[0]//2,hw[1]//2),dims=(-2,-1))-self.cal[mu_key]
-                elif typ=='proxy':
-                    # proxy map is stored at native feature grid; align exactly as source cache does.
-                    rawp=self.base.tensor(entry,proxy_key);v=up(rawp,padded,hw)
-                    scal=self.cal['scalars'][proxy_key.replace('proxy_','') if proxy_key in ('proxy_r','proxy_s') else proxy_key]
-                    pmean=float(scal['mean']);pstd=float(scal['std']);realstd=float(self.cal['scalars'][key]['std'])
-                    assert pstd>0 and np.isfinite(pstd)
-                    v=(realstd/pstd)*(v-pmean)+(float(self.cal['scalars'][key]['mean'])-self.cal[mu_key])
-                else:raise ValueError(typ)
+            elif typ == f'proxy_{key}':
+                rawp=self.base.tensor(entry,proxy_key);v=up(rawp,padded,hw)
+                scal=self.cal['scalars'][proxy_key]
+                pmean=float(scal['mean']);pstd=float(scal['std']);realstd=float(self.cal['scalars'][key]['std'])
+                assert pstd>0 and np.isfinite(pstd)
+                v=(realstd/pstd)*(v-pmean)+(float(self.cal['scalars'][key]['mean'])-self.cal[mu_key])
+            else:
+                raise ValueError(typ)
             assert v.shape[-2:]==hw and torch.isfinite(v).all();slots.append(v);slot_names.append(typ)
         z=torch.cat([shared,*slots],1);assert z.shape[1]==110
         return z,b,{'shared':tensor_hash(shared),'slot_r':tensor_hash(slots[0]),'slot_s':tensor_hash(slots[1]),'z':tensor_hash(z),'B':tensor_hash(b),'I':tensor_hash(inp),'condition':condition}

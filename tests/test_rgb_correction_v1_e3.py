@@ -52,6 +52,19 @@ class E3RouteContracts(unittest.TestCase):
         z,b,h=self.cache.aligned(self.row,('mean_r','shift_s'));self.assertEqual(int(torch.unique(z[:,108]).numel()),1)
         real=self.cache.aligned(self.row,('real_r','real_s'))[0]
         self.assertTrue(torch.equal(z[:,109],torch.roll(real[:,109],(19//2,23//2),(-2,-1))))
+    def test_fast_cache_forward_and_gradients_identical(self):
+        from rgb_correction_v1_e3_fastcache import aligned_tensors
+        a,base,metadata=self.cache.aligned(self.row,('real_r','real_s'))
+        b,base2=aligned_tensors(self.cache,self.row,('real_r','real_s'))
+        self.assertTrue(torch.equal(a,b));self.assertTrue(torch.equal(base,base2))
+        head=CorrectionHead(401).cuda()
+        with torch.no_grad():head.rgb.weight.fill_(.001)
+        pa=head(a);pb=head(b);self.assertTrue(torch.equal(pa,pb))
+        # Reflect-pad CUDA backward is nondeterministic; CPU verifies the identical graph inputs.
+        cpu=CorrectionHead(401);cpu.load_state_dict(head.cpu().state_dict())
+        ga=torch.autograd.grad(cpu(a.cpu()).square().mean(),list(cpu.parameters()))
+        gb=torch.autograd.grad(cpu(b.cpu()).square().mean(),list(cpu.parameters()))
+        self.assertTrue(all(torch.equal(x,y) for x,y in zip(ga,gb)))
     def test_prediction_route_has_no_GT_access(self):
         # Any attempt to ask fake input-only cache for a GT member would fail.
         self.assertNotIn('Y',self.entry)

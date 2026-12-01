@@ -94,4 +94,7 @@ def evaluate_head(cache,seed,label,condition,metric,head,out,controls=True,repro
 def evaluate_endpoint(cache,seed,label,condition,metric,stage='E3_A'):
     saved=torch.load(E3/stage/label/str(seed)/'final.pth',map_location='cpu',weights_only=False)
     head=CorrectionHead(seed).cuda();head.load_state_dict(saved['head']);head.eval()
-    return evaluate_head(cache,seed,label,condition,metric,head,E3/'evaluation'/label/str(seed),controls=stage=='E3_A')
+    result=evaluate_head(cache,seed,label,condition,metric,head,E3/'evaluation'/label/str(seed),controls=stage=='E3_A')
+    from rgb_correction_v1_e3_fastcache import install
+    install(cache)
+    return result

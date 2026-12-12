@@ -73,3 +73,28 @@ cd /root/autodl-tmp/adaptive_transformer/project
 基线50000步及180对开发评测已完成；不要重复启动监督训练。只读检查仍用`python monitor_baseline.py`。基线曲线/失败样例由`review_baseline.py`保存至`runs/m3_baseline_review_2026-10-31/`。
 
 M4执行前配置`configs/diagnostic_execution_v1.json`继承旧预声明，冻结训练集残差归一化、区域规则及单通道层。`diagnose_controlled.py`拒绝覆盖已有`runs/m4_controlled_v1/`，30场景逐个保存结果；`summarize_controlled.py`在完成后做按场景配对汇总、图表和小型报告。新的实验应使用新版本/新运行目录；不能删除旧目录后冒充首次执行。GT辅助可靠性是诊断，不可用于部署或最终测试推理。
+
+## 仓库边界与复现
+
+本仓库只提交可审查的源码、配置、测试和小型说明。数据集、下载包、模型权重、运行日志、缓存、SQLite ledger、虚拟环境和生成图表保留在本地工作区，不应提交到 Git；仓库根目录的 `.gitignore` 已覆盖常见执行产物。
+
+代码默认使用以下相邻目录布局：
+
+```text
+../datasets/       # 数据集与工程 fixture
+../manifests/      # 数据清单与哈希
+../checkpoints/    # 模型权重
+../runs/           # 训练、评估和审计输出
+../envs/           # 本地 Python 环境
+```
+
+研究阶段文档和证据归档位于 `/root/autodl-fs/adaptive_transformer`，不是本仓库的 Git 子目录。脚本中的绝对路径是当时实验环境的来源锁定记录；在其他机器运行前，应通过命令行参数、配置文件或等价目录布局重新绑定这些路径，不能把本地归档路径当作公开数据依赖。
+
+推荐先安装 `requirements-cpu.txt` 中的增量依赖，再执行：
+
+```bash
+python -m py_compile $(find . -type f -name '*.py' -not -path './.git/*')
+python -m unittest discover -s tests -v
+```
+
+测试和 smoke 命令只验证工程契约；它们不代表完整数据集、正式训练结果或 sealed test 评测。

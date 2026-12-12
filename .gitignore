@@ -1,2 +1,23 @@
 __pycache__/
 *.pyc
+*.pyo
+*.tmp
+.pytest_cache/
+.DS_Store
+
+# Local execution output and checkpoint files.
+*.pth
+*.pt
+*.ckpt
+*.npz
+*.npy
+*.sqlite3
+*.sqlite3-*
+*.log
+*.pid
+*.partial
+
+# Local environments and packaging output.
+.venv/
+venv/
+*.egg-info/

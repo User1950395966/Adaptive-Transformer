@@ -32,7 +32,7 @@ def build():
     draws=np.random.default_rng(SEED).integers(0,30,(N,30))
     labels=[]
     labels += [('100','M2','M2_dense'),('100','M3_keyOnly','M_aux'),('100','M3','M3_noKey'),('100','M3','M3_noCC'),('100','M3','M3_noCond')]
-    labels += [('100',a,b) for a,b in [('M_aux','M2'),('M3','M_aux'),('M3_keyOnly','M2'),('M3_keyOnly','M0'),('M0','M_L1'),('M1','M0'),('M2','M0'),('M3','M0'),('M3','M2'),('M3','M_L1'),('M2_dense','M0'),('M3_keyOnly','M0'),('M3_noCC','M0'),('M3_noCond','M0'),('M3_noKey','M0')]]
+    labels += [('100',a,b) for a,b in [('M_aux','M2'),('M3','M_aux'),('M3_keyOnly','M2'),('M3_keyOnly','M0'),('M0','M_L1'),('M1','M0'),('M2','M0'),('M3','M0'),('M3','M2'),('M3','M_L1'),('M2_dense','M0'),('M3_keyOnly','M0'),('M3_keyOnly','M2'),('M3_keyOnly','M3'),('M3_noCC','M0'),('M3_noCC','M2'),('M3_noCC','M3'),('M3_noCond','M0'),('M3_noCond','M2'),('M3_noCond','M3'),('M3_noKey','M0'),('M3_noKey','M2'),('M3_noKey','M3')]]
     for s in ('101','102'): labels += [(s,a,b) for a,b in [('M3','M0'),('M3','M2')]]
     out={'seed':SEED,'resamples':N,'comparisons':{}}
     for s,a,b in labels:
